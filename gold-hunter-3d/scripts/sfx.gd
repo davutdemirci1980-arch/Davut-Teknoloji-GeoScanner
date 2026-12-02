@@ -229,3 +229,21 @@ static func music() -> AudioStreamWAV:
 		v += sin(TAU * mel_notes[mi] * t) * exp(-mt * 1.5) * 0.06
 		s[i] = v * env
 	return make_wav(s, true)
+
+
+## Gök gürültüsü: alçak frekanslı, yavaş sönen gürleme
+static func thunder() -> AudioStreamWAV:
+	var n := int(RATE * 3.2)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	var lp := 0.0
+	var lp2 := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		lp += (rng.randf_range(-1, 1) - lp) * 0.04
+		lp2 += (lp - lp2) * 0.08
+		var env := (1.0 - exp(-t * 30.0)) * exp(-t * 1.1) * (0.7 + 0.3 * sin(t * 7.0))
+		s[i] = lp2 * env * 9.0
+	return make_wav(s)

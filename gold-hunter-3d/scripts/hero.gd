@@ -12,15 +12,22 @@ var leg_r: Node3D
 var phase := 0.0
 var speed := 0.0
 var celebrating := false
+# NPC'ler aynı modeli farklı renk/yazıyla kullanır
+var hat_text := "DAVİD"
+var vest_color := Color(0.95, 0.55, 0.12)
+var shirt_color := Color(0.2, 0.55, 0.35)
+var hat_color := Color(0.85, 0.75, 0.5)
+var carry_device := true
+var arm_base := -1.1
 
 
 func _ready() -> void:
 	var skin := World.mat(Color(0.96, 0.76, 0.6), 0.7)
-	var vest := World.mat(Color(0.95, 0.55, 0.12), 0.6)
-	var shirt := World.mat(Color(0.2, 0.55, 0.35), 0.7)
+	var vest := World.mat(vest_color, 0.6)
+	var shirt := World.mat(shirt_color, 0.7)
 	var pants := World.mat(Color(0.45, 0.35, 0.22), 0.8)
 	var boots := World.mat(Color(0.25, 0.15, 0.08), 0.6)
-	var hat := World.mat(Color(0.85, 0.75, 0.5), 0.8)
+	var hat := World.mat(hat_color, 0.8)
 	var black := World.mat(Color(0.05, 0.05, 0.05), 0.3)
 	var white := World.mat(Color.WHITE, 0.3)
 	body = Node3D.new()
@@ -47,7 +54,7 @@ func _ready() -> void:
 	# Şapka yazısı: önde ve arkada (arkadan bakan kamerada da okunur)
 	for back in [false, true]:
 		var tag := Label3D.new()
-		tag.text = "DAVİD"
+		tag.text = hat_text
 		tag.font_size = 64
 		tag.pixel_size = 0.0022
 		tag.outline_size = 10
@@ -59,7 +66,7 @@ func _ready() -> void:
 		head.add_child(tag)
 	# Şapkanın tepesinde (üstten bakan tarama kamerasından okunur)
 	var top := Label3D.new()
-	top.text = "DAVİD"
+	top.text = hat_text
 	top.font_size = 64
 	top.pixel_size = 0.0028
 	top.outline_size = 10
@@ -79,6 +86,9 @@ func _ready() -> void:
 	var dev := Node3D.new()
 	dev.position = Vector3(0, 0.95, -0.55)
 	body.add_child(dev)
+	dev.visible = carry_device
+	if not carry_device:
+		arm_base = -0.15
 	var yellow := World.mat(Color(0.95, 0.75, 0.1), 0.5)
 	_mesh(dev, _box(Vector3(1.0, 0.04, 0.04)), black, Vector3.ZERO)
 	for x in [-0.42, 0.42]:
@@ -88,8 +98,8 @@ func _ready() -> void:
 	scr.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	scr.albedo_color = Color(0.2, 0.95, 0.5)
 	_mesh(dev, _box(Vector3(0.15, 0.08, 0.01)), scr, Vector3(0, 0.09, 0.0))
-	arm_l.rotation.x = -1.1
-	arm_r.rotation.x = -1.1
+	arm_l.rotation.x = arm_base
+	arm_r.rotation.x = arm_base
 
 
 func _limb(pos: Vector3, upper: Material, end: Material, r: float) -> Node3D:
@@ -143,8 +153,8 @@ func celebrate() -> void:
 	tw.tween_property(body, "rotation:y", TAU, 0.4)
 	tw.tween_callback(func():
 		body.rotation.y = 0
-		arm_l.rotation.x = -1.1
-		arm_r.rotation.x = -1.1
+		arm_l.rotation.x = arm_base
+		arm_r.rotation.x = arm_base
 		celebrating = false)
 
 
@@ -158,6 +168,6 @@ func _process(delta: float) -> void:
 	body.rotation.z = sin(phase) * 0.08 * walk
 	leg_l.rotation.x = sin(phase) * 0.7 * walk
 	leg_r.rotation.x = -sin(phase) * 0.7 * walk
-	arm_l.rotation.x = -1.1 + sin(phase) * 0.12 * walk
-	arm_r.rotation.x = -1.1 - sin(phase) * 0.12 * walk
+	arm_l.rotation.x = arm_base + sin(phase) * 0.12 * walk
+	arm_r.rotation.x = arm_base - sin(phase) * 0.12 * walk
 	head.rotation.y = sin(phase * 0.5) * 0.15

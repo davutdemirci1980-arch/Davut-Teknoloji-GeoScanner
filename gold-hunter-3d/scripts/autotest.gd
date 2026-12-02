@@ -39,6 +39,7 @@ func first_of(type: String) -> Dictionary:
 func run(main) -> void:
 	m = main
 	var w: World = m.world
+	m.npcs.set_physics_process(false)   # rakipler testlerde elle adımlanır (tekrarlanabilirlik)
 	GameState.add_money(50000)
 	m.ui.close_all()
 	await frames(5)
@@ -299,6 +300,8 @@ func run(main) -> void:
 	# 11) Nesne havuzu
 	check("Parçacık havuzu (yeniden kullanım)", m.dirt_pool.size() == 6 and m.spark_pool.size() == 4)
 
+	await phase3()
+
 	# 12) Ana menü sahnesi
 	var menu: Node = load("res://scenes/menu.tscn").instantiate()
 	m.get_tree().root.add_child(menu)
@@ -309,6 +312,336 @@ func run(main) -> void:
 	print("[TEST] SONUÇ: %d geçti, %d kaldı → %s" % [passed, failed, "BAŞARILI" if failed == 0 else "BAŞARISIZ"])
 	GameState.reset_game()
 	m.get_tree().quit(0 if failed == 0 else 1)
+
+
+# ================= FAZ 3 TESTLERİ =================
+func phase3() -> void:
+	var w: World = m.world
+	GameState.add_money(200000)
+	GameState.xp = GameState.xp_for(12)
+	m.ui.close_all()
+	# Dünya / biyomlar
+	check("F3 Biyomlar: göl, çöl, köy, tapınak", w.get_node_or_null("Lake") != null and w.get_node_or_null("Desert") != null \
+		and w.get_node_or_null("Village") != null and w.get_node_or_null("Temple") != null and w.lake_r >= 3.0,
+		"göl r=%.0f @%s" % [w.lake_r, str(w.lake_center)])
+	var eser_n := 0
+	var has_legend := false
+	for t in w.targets:
+		if t["type"] == "eser": eser_n += 1
+		if t["type"] == "efsane": has_legend = true
+	check("F3 Antik eserler + efsanevi hedef", eser_n == 24 and has_legend)
+	# Her yeni oyunda farklı hazine konumları
+	var old_seed := GameState.world_seed
+	GameState.world_seed = 12345
+	var w2 := World.new()
+	w2.generate()
+	GameState.world_seed = 67890
+	var w3 := World.new()
+	w3.generate()
+	var p2 := Vector2(w2.targets[5]["x"], w2.targets[5]["z"])
+	var p3 := Vector2(w3.targets[5]["x"], w3.targets[5]["z"])
+	check("F3 Tohuma göre farklı hazine yerleri", p2.distance_to(p3) > 1.0, "%s vs %s" % [str(p2), str(p3)])
+	w2.free()
+	w3.free()
+	GameState.world_seed = old_seed
+	# Katalog / nadirlik
+	var all := Catalog.all_items()
+	var rc := [0, 0, 0, 0]
+	var rr := RandomNumberGenerator.new()
+	rr.seed = 1
+	for i in 2000:
+		rc[Catalog.roll(rr)["rarity"]] += 1
+	check("F3 Katalog: 192 eşya, 4 nadirlik", all.size() == 192 and rc[0] > rc[1] and rc[1] > rc[2] and rc[2] > rc[3] and rc[3] > 0, str(rc))
+	# Cihazlar: PI, demir eleme, batarya, kalibrasyon, GPR
+	var civi := first_of("civi")
+	place(civi["x"], civi["z"] + 1.0)
+	GameState.detector = "gh2"
+	GameState.battery = 100.0
+	GameState.calibration = 1.0
+	GameState.sensitivity = 1.0
+	GameState.iron_filter = false
+	m.detector_on = true
+	await frames(20)
+	var s_off: float = m.cur_signal
+	GameState.iron_filter = true
+	await frames(20)
+	var s_on: float = m.cur_signal
+	check("F3 Demir eleme filtresi", s_off > 0.3 and s_on < s_off * 0.4, "%.2f → %.2f" % [s_off, s_on])
+	GameState.iron_filter = false
+	check("F3 Batarya tüketimi", GameState.battery < 100.0, "%%%.2f" % GameState.battery)
+	GameState.battery = 0.0
+	await frames(20)
+	check("F3 Batarya bitince sinyal yok", m.cur_signal < 0.05)
+	GameState.battery = 100.0
+	var sk := first_of("sikke")
+	var v1: int = m.classify(sk, 0.6)["vdi"]
+	GameState.calibration = 0.5
+	var v2: int = m.classify(sk, 0.6)["vdi"]
+	check("F3 Kalibrasyon bozukluğu VDI kaydırır", v2 - v1 >= 12, "%d → %d" % [v1, v2])
+	GameState.calibration = 1.0
+	GameState.owned_detectors.append("pi1")
+	GameState.detector = "pi1"
+	check("F3 PI: ayrım yok", m.classify(sk, 0.8)["guess"].begins_with("PI"))
+	var mn: Dictionary = w.minerals[1]
+	var mp := w.target_pos(mn) + Vector3(0, mn["depth"] + 0.05, 0)
+	check("F3 PI mineralden etkilenmez", w.signal_at(mp, 3.0, 0.97)["s"] < 0.1)
+	GameState.detector = "gh2"
+	m.ui.open_device()
+	await frames(3)
+	check("F3 Cihaz paneli + animasyonlu ekran", m.ui.dev_panel.visible and m.ui.dev_screen.main == m)
+	GameState.buy_equipment("gpr")
+	var kc := first_of("kulce")
+	place(kc["x"], kc["z"] + 3.0, 0.0)
+	await frames(2)
+	m.ui.dev_screen.scan_gpr()
+	check("F3 Yer radarı metal yansıması (gerçek hedeften)", m.ui.dev_screen.gpr_info.begins_with("Metal") and m.ui.dev_screen.gpr_tex != null,
+		m.ui.dev_screen.gpr_info)
+	check("F3 Üç eksenli gradyometre okuması", m.ui.dev_screen.grad3.length() > 0.0, str(m.ui.dev_screen.grad3))
+	m.ui.calibrate()
+	GameState.calibration = 0.6
+	await m.get_tree().create_timer(3.2).timeout
+	check("F3 Kalibrasyon işlemi", GameState.calibration > 0.99 and not m.player.frozen)
+	m.ui.close_all()
+	# NPC'ler ve rakipler
+	check("F3 NPC'ler: tüccar, profesör, 3 rakip", m.npcs.list.size() == 5 and m.npcs.rivals.size() == 3)
+	var rv: Dictionary = m.npcs.rivals[0]
+	var rt := first_of("gumus")
+	rv["target"] = rt
+	rv["state"] = "dig"
+	rv["timer"] = 0.0
+	m.npcs._rival_step(rv, 0.016)
+	check("F3 Rakip hedefi kendisi çıkarır (kalıcı)", rt["found"] and GameState.rival_taken.has(int(rt["id"])))
+	var rv2: Dictionary = m.npcs.rivals[1]
+	rv2["state"] = "rest"
+	rv2["timer"] = 0.0
+	rv2["skill"] = 1.0
+	var moved := false
+	var st0: Vector3 = rv2["node"].global_position
+	for i in 200:
+		m.npcs._rival_step(rv2, 0.05)
+	moved = rv2["node"].global_position.distance_to(st0) > 1.0
+	check("F3 Rakip bağımsız hareket eder", moved, rv2["state"])
+	var merchant: Dictionary = m.npcs.list[0]
+	var money0 := GameState.money
+	var hn := GameState.hint_targets.size()
+	var r: String = m.npcs.buy_hint(300)
+	var ht = null
+	for t in w.targets:
+		if GameState.hint_targets.size() > 0 and int(t["id"]) == GameState.hint_targets[-1]:
+			ht = t
+	check("F3 Tüccardan ipucu haritası (gerçek hedef)", GameState.money == money0 - 300 and GameState.hint_targets.size() == hn + 1 and ht != null and not ht["found"], r)
+	m.npcs.buy_legend(2500)
+	check("F3 Efsanevi harita", GameState.legend_map)
+	m.ui.open_dialog(merchant)
+	check("F3 Diyalog paneli", m.ui.dialog_panel.visible and m.ui.dialog_body.get_child_count() >= 3)
+	m.ui.close_all()
+	m.npcs.give_side_quest()
+	var sq: Dictionary = GameState.side_quest.duplicate()
+	var sqt = null
+	for t in w.targets:
+		if int(t["id"]) == int(sq.get("id", -1)):
+			sqt = t
+	var mq := GameState.money
+	if sqt != null:
+		m._on_found(sqt)
+	check("F3 Dinamik yan görev", sqt != null and GameState.side_quest.is_empty() and GameState.money >= mq + int(sq["money"]), sq.get("text", ""))
+	GameState.story_step = 0
+	GameState.stats["scan"] = max(1, int(GameState.stats["scan"]))
+	var claimed := 0
+	for i in 4:
+		if GameState.claim_story():
+			claimed += 1
+	check("F3 Hikâye görevleri ilerler", claimed >= 3 and GameState.story_step >= 3, "bölüm %d" % GameState.story_step)
+	# Araçlar
+	GameState.buy_equipment("atv")
+	m.vehicles.refresh()
+	check("F3 ATV satın alındı", m.vehicles.atv != null)
+	place(m.vehicles.atv.global_position.x + 1.0, m.vehicles.atv.global_position.z)
+	m._update_interact()
+	check("F3 Etkileşim: ATV'ye bin", m.interact_kind == "atv_on")
+	m.do_interact()
+	check("F3 ATV sürüş modu", m.player.driving and m.player.speed_mul > 2.0 and not m.detector_on)
+	m.do_dig()
+	check("F3 ATV'de kazı engelli", not m.player.swinging and "ATV" in m.ui.msg_lbl.text)
+	var ap0: Vector3 = m.player.global_position
+	m.ui.set_process(false)
+	m.player.joy = Vector2(0, -1)
+	for i in 30:
+		await m.get_tree().physics_frame
+		m.player.joy = Vector2(0, -1)
+	m.player.joy = Vector2.ZERO
+	m.ui.set_process(true)
+	var drove: float = m.player.global_position.distance_to(ap0)
+	check("F3 ATV hızlı gider ve araç takip eder", drove > 2.0 and m.vehicles.atv.global_position.distance_to(m.player.global_position) < 1.5, "%.1f m" % drove)
+	m.vehicles.toggle_drive()
+	check("F3 ATV'den inildi", not m.player.driving and m.detector_on)
+	GameState.buy_equipment("tent")
+	GameState.buy_equipment("generator")
+	m.vehicles.set_camp()
+	check("F3 Kamp + jeneratör kuruldu", m.vehicles.tent != null and m.vehicles.generator != null)
+	GameState.energy = 10.0
+	GameState.battery = 5.0
+	m.vehicles.sleep()
+	check("F3 Uyku enerjiyi, jeneratör bataryayı doldurur", GameState.energy == 100.0 and GameState.battery == 100.0)
+	GameState.buy_equipment("drone")
+	var ex0 := GameState.explored_ratio()
+	m.vehicles.start_drone()
+	check("F3 Drone kamerası", m.vehicles.flying and m.vehicles.drone_cam.current)
+	m.player.joy = Vector2.ZERO
+	for i in 60:
+		m.vehicles._drone_step(0.1)
+		m.vehicles.drone.global_position.x += 0.6
+	var ex1 := GameState.explored_ratio()
+	m.vehicles.stop_drone()
+	check("F3 Drone haritanın gizli bölümlerini açar", ex1 > ex0 and not m.vehicles.flying and m.player.cam.current, "%.1f%% → %.1f%%" % [ex0 * 100, ex1 * 100])
+	# Merkez, müze, açık artırma
+	var r1 := GameState.buy_hq()
+	m.vehicles._build_hq()
+	check("F3 Kâşif Merkezi inşa", r1 == "OK" and m.vehicles.hq != null and GameState.hq_level == 1)
+	GameState.add_item("Kızıl Kale Altın Tacı", 1440, "eser", 2)
+	var sp0 := GameState.sell_price(1000)
+	var inv_n := GameState.inventory.size()
+	GameState.donate(inv_n - 1)
+	m.vehicles._build_hq()
+	check("F3 Müzeye bağış + bonus + sergi", GameState.museum.size() >= 1 and GameState.sell_price(1000) > sp0 and m.vehicles.hq.get_node_or_null("Exhibit0") != null)
+	GameState.add_item("Gölge Tapınağı Gümüş Kolyesi", 264, "eser", 1)
+	var ma := GameState.money
+	GameState.start_auction(GameState.inventory.size() - 1)
+	check("F3 Açık artırma başladı", GameState.auctions.size() == 1)
+	for i in 200:
+		GameState._tick_auctions(0.5)
+	check("F3 Açık artırma sonuçlandı (NPC alıcı)", GameState.auctions.is_empty() and (GameState.money > ma or GameState.inventory.size() > 0))
+	m.ui.open_hq()
+	check("F3 Merkez paneli", m.ui.hq_panel.visible)
+	m.ui.close_all()
+	# 3D inceleme ve sinematik
+	m.ui.open_inspect({"name": "Yıldız Rahipleri Mücevherli Tacı", "value": 2880, "rarity": 3})
+	await frames(3)
+	check("F3 3D eser incelemesi (PBR model)", m.ui.inspect_panel.visible and m.ui.inspect_view.model != null and m.ui.inspect_view.model.get_child_count() > 3)
+	m.ui.close_all()
+	var eser := first_of("eser")
+	var nb := GameState.inventory.size()
+	m._on_found(eser)
+	check("F3 Antik eser kazısı katalog eşyası verir", GameState.inventory.size() == nb + 1 and GameState.inventory[-1].has("rarity"))
+	m.ui.cinematic(Catalog.make(0, 7, 3))
+	check("F3 Sinematik keşif", m.ui.cine_layer.visible)
+	# Kariyer
+	var ds := GameState.dig_step()
+	var pts := GameState.skill_points()
+	check("F3 Yetenek ağacı", pts > 0 and GameState.learn_skill("kazici") and GameState.dig_step() > ds, "%d puan" % pts)
+	GameState.xp = GameState.xp_for(150)
+	check("F3 100 seviye sınırı", GameState.level() == 100)
+	GameState.check_achievements()
+	check("F3 Başarım + unvan", GameState.achievements.has("seviye100") and GameState.title != "")
+	GameState.xp = GameState.xp_for(12)
+	m.ui.open_quests()
+	for tb in ["story", "skills", "ach", "map"]:
+		m.ui.career_tab = tb
+		m.ui.open_quests()
+		check("F3 Kariyer sekmesi %s" % tb, m.ui.quest_list.get_child_count() > 2)
+	m.ui.career_tab = "quests"
+	m.ui.close_all()
+	# Keşif sisi + bölge ödülü
+	for x in range(-60, 0, 4):
+		for z in range(-60, 0, 4):
+			GameState.reveal(x, z, 3.0)
+	var mr := GameState.money
+	GameState.check_regions()
+	check("F3 Bölgesel keşif ödülü", GameState.region_rewards.size() >= 1 and GameState.money > mr)
+	# Yeraltı: enkaz, su basmış oda, ışık, yankı
+	GameState.buy_equipment("torch")
+	GameState.buy_equipment("nightvision")
+	m._set_cave(true)
+	await frames(2)
+	check("F3 Yeraltı yankısı (reverb)", AudioServer.get_bus_effect_count(0) == 1)
+	GameState.light_mode = "flashlight"
+	m.ui.cycle_light()
+	check("F3 Meşale", GameState.light_mode == "torch" and m.player.torch_mesh.visible and not m.player.flashlight.visible)
+	m.ui.cycle_light()
+	m.ui.update_detector(0.0, null, true, 0.0, true)
+	check("F3 Gece görüşü", GameState.light_mode == "nightvision" and m.ui.nv_rect.visible)
+	GameState.light_mode = "flashlight"
+	m.player.refresh_light()
+	m.ui.update_detector(0.0, null, true, 0.0, true)
+	m.player.global_position = m.underground.rubble_pos + Vector3(1.5, -0.2, 0)
+	m._update_interact()
+	check("F3 Çökmüş geçit etkileşimi", m.interact_kind == "rubble")
+	for i in Underground.RUBBLE_HITS:
+		m.underground.hit_rubble()
+	await m.get_tree().create_timer(1.7).timeout
+	check("F3 Enkaz kazılarak geçit açıldı", GameState.rubble_cleared and m.underground.rubble == null)
+	m.player.global_position = Underground.ORIGIN + Vector3(-15, 0.2, 14)
+	await frames(3)
+	check("F3 Su basmış oda: yavaş hareket", m.player.speed_mul == 0.5)
+	var c5: Dictionary = m.underground.chests[4]
+	m.player.global_position = c5["node"].global_position + Vector3(1.2, 0.3, 0)
+	m._update_interact()
+	m.do_interact()
+	check("F3 Su basmış odadaki sandık açıldı", c5["opened"])
+	m._set_cave(false)
+	await frames(2)
+	check("F3 Yüzeyde yankı kalkar", AudioServer.get_bus_effect_count(0) == 0 and m.player.speed_mul == 1.0)
+	# Yıldırım, otomatik grafik
+	var s0: int = m.atmo.strikes
+	m.atmo.strike()
+	check("F3 Yıldırım efekti", m.atmo.strikes == s0 + 1 and m.atmo.lightning.visible)
+	GameState.settings["quality"] = 2
+	m.atmo.apply_settings()
+	m.atmo.res_scale = 0.5
+	var dropped := false
+	for i in 3:
+		dropped = m.atmo.auto_quality(10.0, 60.0) or dropped
+	check("F3 Otomatik grafik optimizasyonu", dropped and GameState.settings["quality"] == 1)
+	# Çok oyunculu altyapı (yalnızca sunucu mantığı)
+	var cs := CoopServer.new(w)
+	cs.register("A", Vector3.ZERO, 0.0)
+	cs.register("B", Vector3(1, 0, 0), 0.0)
+	cs.register("C", Vector3(2, 0, 0), 0.0)
+	cs.register("D", Vector3(3, 0, 0), 0.0)
+	cs.register("E", Vector3(4, 0, 0), 0.0)
+	var code := cs.create_party("A")
+	var j_ok: bool = cs.join(code, "B")["ok"] and cs.join(code, "C")["ok"] and cs.join(code, "D")["ok"]
+	check("F3 Ortak keşif: 4 kişilik parti, 5. reddedilir", j_ok and not cs.join(code, "E")["ok"] and not cs.join("000000", "E")["ok"])
+	check("F3 Hile önleme: ışınlanma", not cs.move("A", Vector3(80, 0, 0), 1.0)["ok"] and cs.move("A", Vector3(3, 0, 0), 1.0)["ok"])
+	check("F3 Hile önleme: uzak kazı + hız sınırı", not cs.dig("A", Vector3(20, 0, 0), 2.0)["ok"] and cs.dig("A", Vector3(3, 0, 1), 2.0)["ok"] \
+		and not cs.dig("A", Vector3(3, 0, 1), 2.1)["ok"])
+	var ut := first_of("teneke")
+	cs.players["A"]["pos"] = Vector3(ut["x"], 0, ut["z"])
+	check("F3 Sunucu doğrulaması: kazılmamış hedef sahiplenilemez", not cs.claim("A", int(ut["id"]))["ok"] and not cs.claim("A", 424242)["ok"])
+	check("F3 Hazine paylaşımı", cs.share("A", 1000)["each"] == 250 and cs.players["B"]["money"] == 250)
+	cs.players["A"]["inventory"] = ["Altın Sikke"]
+	cs.players["B"]["inventory"] = ["Gümüş Kolye"]
+	var tr: Dictionary = cs.offer_trade("A", "B", 0, 0)
+	cs.players["A"]["inventory"].clear()
+	check("F3 Takas: çift harcama engellenir", tr["ok"] and not cs.accept_trade(tr["id"], "B")["ok"])
+	cs.players["A"]["inventory"] = ["Altın Sikke"]
+	tr = cs.offer_trade("A", "B", 0, 0)
+	check("F3 Takas: iki taraf onayıyla atomik", not cs.accept_trade(tr["id"], "A")["ok"] and cs.accept_trade(tr["id"], "B")["ok"] \
+		and cs.players["A"]["inventory"] == ["Gümüş Kolye"])
+	# Kayıt v3 + Faz 2 kaydı uyumluluğu
+	GameState.save_game()
+	var snap3 := [GameState.world_seed, GameState.hq_level, GameState.museum.size(), GameState.skills["kazici"], GameState.equipment.size(),
+		GameState.rubble_cleared, GameState.explored_ratio(), GameState.story_step, GameState.achievements.size()]
+	GameState.hq_level = 0
+	GameState.museum = []
+	GameState.explored = PackedByteArray()
+	GameState.load_game()
+	var after3 := [GameState.world_seed, GameState.hq_level, GameState.museum.size(), GameState.skills["kazici"], GameState.equipment.size(),
+		GameState.rubble_cleared, GameState.explored_ratio(), GameState.story_step, GameState.achievements.size()]
+	check("F3 Kayıt v3 alanları", snap3 == after3, str(after3))
+	var bak := FileAccess.get_file_as_string(GameState.SAVE_PATH)
+	var save_v2 := {"version": 2, "money": 777, "xp": 500, "found_ids": [1, 2], "detector": "gh2", "owned_detectors": ["gh1", "gh2"],
+		"inventory": [{"name": "Altın Kadeh", "value": 1200, "kind": ""}], "collection": ["Altın Kadeh"]}
+	var f := FileAccess.open(GameState.SAVE_PATH, FileAccess.WRITE)
+	f.store_string(JSON.stringify(save_v2))
+	f.close()
+	GameState.load_game()
+	check("F3 Faz 2 kaydı geriye dönük uyumlu", GameState.money == 777 and GameState.world_seed == 0 and GameState.battery == 100.0 \
+		and GameState.hq_level == 0 and Catalog.rarity_of(GameState.inventory[0]) == 2 and GameState.detector == "gh2")
+	f = FileAccess.open(GameState.SAVE_PATH, FileAccess.WRITE)
+	f.store_string(bak)
+	f.close()
+	GameState.load_game()
 
 
 # --- Ekran görüntüleri (geliştirme) ---
@@ -422,5 +755,146 @@ func shots(main, dir: String) -> void:
 	await snap(dir, "19_gorevler")
 	m.ui._toggle(m.ui.settings_modal)
 	await snap(dir, "20_ayarlar")
+	GameState.reset_game()
+	m.get_tree().quit()
+
+
+# --- Faz 3 ekran görüntüleri ---
+func shots3(main, dir: String) -> void:
+	m = main
+	var w: World = m.world
+	m.npcs.set_physics_process(false)
+	m.ui.close_all()
+	m.ui.help_panel.visible = false
+	m.atmo.auto_time = false
+	GameState.time_of_day = 10.5
+	m.atmo._process(0.01)
+	GameState.add_money(90000)
+	GameState.xp = GameState.xp_for(14)
+	for id in ["atv", "drone", "gpr", "tent", "generator", "torch", "nightvision", "laptop"]:
+		GameState.buy_equipment(id)
+	GameState.buy_hq()
+	GameState.buy_hq()
+	m.vehicles.refresh()
+	for x in range(-60, 61, 6):
+		for z in range(-60, 20, 6):
+			GameState.reveal(x, z, 4.0)
+	place(World.VILLAGE.x - 12.0, World.VILLAGE.y - 9.0, -2.2)
+	m.player.pitch = -0.12
+	await snap(dir, "f3_01_koy")
+	place(World.TEMPLE.x + 9.0, World.TEMPLE.y + 9.0, 0.78)
+	m.player.pitch = 0.0
+	await snap(dir, "f3_02_tapinak")
+	place(World.DESERT.x - 14.0, World.DESERT.y + 12.0, -2.3)
+	m.player.pitch = -0.05
+	await snap(dir, "f3_03_col")
+	var lc: Vector2 = w.lake_center
+	place(lc.x, lc.y + w.lake_r + 6.0, 0.0)
+	m.player.pitch = -0.3
+	await snap(dir, "f3_04_gol")
+	var mer: Dictionary = m.npcs.list[0]
+	var mp: Vector3 = mer["node"].global_position
+	place(mp.x + 0.3, mp.z - 3.0, PI)
+	m.player.pitch = -0.1
+	await snap(dir, "f3_05_tuccar")
+	m.ui.open_dialog(mer)
+	await snap(dir, "f3_06_diyalog")
+	m.ui.close_all()
+	var rv: Dictionary = m.npcs.rivals[0]
+	var gt := first_of("gumus")
+	rv["node"].global_position = Vector3(gt["x"], w.height_at(gt["x"], gt["z"]), gt["z"] + 0.9)
+	rv["target"] = gt
+	rv["state"] = "dig"
+	rv["timer"] = 30.0
+	for i in 10:
+		m.npcs._rival_step(rv, 0.05)
+	place(gt["x"] + 3.0, gt["z"] + 3.5, 0.7)
+	m.player.pitch = -0.2
+	await snap(dir, "f3_07_rakip_kaziyor")
+	var hq: Node3D = m.vehicles.hq
+	GameState.add_item("Kızıl Kale Mücevherli Tacı", 2880, "eser", 3)
+	GameState.add_item("Kayıp Vadi Altın Kadehi", 720, "eser", 2)
+	GameState.add_item("Gölge Tapınağı Gümüş Heykelciği", 484, "eser", 1)
+	for i in 3:
+		GameState.donate(GameState.inventory.size() - 1)
+	m.vehicles._build_hq()
+	place(Vehicles.HQ_POS.x, Vehicles.HQ_POS.y + 7.5, 0.0)
+	m.player.pitch = -0.05
+	await snap(dir, "f3_08_merkez_muze")
+	m.ui.open_hq()
+	await snap(dir, "f3_09_merkez_panel")
+	m.ui.close_all()
+	m.ui.open_inspect({"name": "Kızıl Kale Mücevherli Tacı", "value": 2880, "rarity": 3})
+	await snap(dir, "f3_10_3d_inceleme")
+	m.ui.close_all()
+	var kc := first_of("kulce")
+	place(kc["x"], kc["z"] + 3.0, 0.0)
+	m.ui.open_device()
+	m.ui.dev_screen.scan_gpr()
+	m.ui._fill_device()
+	await snap(dir, "f3_11_gpr")
+	m.ui.dev_screen.mode = "auto"
+	m.ui.close_all()
+	place(kc["x"], kc["z"] + 1.0, 0.0)
+	await snap(dir, "f3_12_vlf_ekran")
+	var a: Node3D = m.vehicles.atv
+	place(a.global_position.x + 1.0, a.global_position.z)
+	m._update_interact()
+	m.do_interact()
+	m.player.pitch = -0.2
+	await snap(dir, "f3_13_atv")
+	m.vehicles.toggle_drive()
+	m.vehicles.start_drone()
+	for i in 20:
+		m.vehicles._drone_step(0.05)
+	await snap(dir, "f3_14_drone")
+	m.vehicles.stop_drone()
+	m.vehicles.set_camp()
+	var tp: Vector3 = m.vehicles.tent.global_position
+	GameState.time_of_day = 21.5
+	m.atmo._process(0.01)
+	place(tp.x + 4.0, tp.z + 4.0, 0.78)
+	await snap(dir, "f3_15_kamp_gece")
+	GameState.time_of_day = 10.5
+	m.atmo._process(0.01)
+	m.ui.cinematic(Catalog.make(5, 7, 3))
+	await m.get_tree().create_timer(1.0).timeout
+	m.get_viewport().get_texture().get_image().save_png(dir.path_join("f3_16_sinematik.png"))
+	await m.get_tree().create_timer(3.0).timeout
+	m.ui.career_tab = "skills"
+	m.ui.open_quests()
+	await snap(dir, "f3_17_yetenek")
+	m.ui.career_tab = "map"
+	m.ui.open_quests()
+	await snap(dir, "f3_18_kesif")
+	m.ui.close_all()
+	GameState.chamber_open = true
+	m._set_cave(true)
+	GameState.rubble_cleared = false
+	m.player.global_position = m.underground.rubble_pos + Vector3(2.5, -0.2, 0)
+	m.player.yaw = PI / 2
+	m.player.pitch = -0.1
+	GameState.light_mode = "torch"
+	m.player.refresh_light()
+	await snap(dir, "f3_19_enkaz_mesale")
+	for i in 4:
+		m.underground.hit_rubble()
+	await m.get_tree().create_timer(1.7).timeout
+	m.player.global_position = Underground.ORIGIN + Vector3(-12.0, 0.3, 14)
+	m.player.yaw = PI / 2
+	await snap(dir, "f3_20_su_basmis_oda")
+	GameState.light_mode = "nightvision"
+	m.player.refresh_light()
+	await snap(dir, "f3_21_gece_gorusu")
+	GameState.light_mode = "flashlight"
+	m._set_cave(false)
+	m.atmo.set_weather("firtina")
+	for i in 40:
+		m.atmo._process(0.5)
+	place(-6, -12, 0.4)
+	m.atmo.strike()
+	await m.get_tree().create_timer(0.06).timeout
+	m.get_viewport().get_texture().get_image().save_png(dir.path_join("f3_22_yildirim.png"))
+	print("[SHOT] bitti")
 	GameState.reset_game()
 	m.get_tree().quit()

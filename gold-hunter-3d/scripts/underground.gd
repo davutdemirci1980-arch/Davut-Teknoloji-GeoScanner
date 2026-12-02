@@ -12,7 +12,11 @@ const VOID_LAYOUT := [
 	{"name": "Tünel", "aabb": AABB(Vector3(-1.2, 0, 3), Vector3(2.4, 2.8, 6))},
 	{"name": "Hazine salonu", "aabb": AABB(Vector3(-5, 0, 9), Vector3(10, 4.5, 10))},
 	{"name": "Gizli oda", "aabb": AABB(Vector3(5, 0, 12), Vector3(4, 3, 4))},
+	{"name": "Çökmüş geçit", "aabb": AABB(Vector3(-11, 0, 12.8), Vector3(6, 2.8, 2.4))},
+	{"name": "Su basmış oda", "aabb": AABB(Vector3(-19, 0, 10), Vector3(8, 3.5, 8))},
 ]
+const FLOOD_AABB := AABB(Vector3(-19, -1, 10), Vector3(8, 4, 8))
+const RUBBLE_HITS := 4
 
 var chests: Array = []
 var torches: Array = []
@@ -21,6 +25,9 @@ var secret_door: Node3D
 var exit_pos := Vector3.ZERO
 var spawn_pos := Vector3.ZERO
 var _t := 0.0
+var rubble: Node3D
+var rubble_pos := Vector3.ZERO
+var flood_water: MeshInstance3D
 
 
 func build(world: World) -> void:
@@ -30,7 +37,8 @@ func build(world: World) -> void:
 	var floor_m := World.stone_mat(Color(0.33, 0.27, 0.2))
 	var wood := World.mat(Color(0.30, 0.2, 0.12), 0.9)
 	_room(world, Vector3(0, 0, 0), Vector3(6, 3.2, 6), stone, floor_m, [1], Vector2.ZERO)
-	_room(world, Vector3(0, 0, 14), Vector3(10, 4.5, 10), stone, floor_m, [-1], Vector2(12.8, 15.2))
+	_room(world, Vector3(0, 0, 14), Vector3(10, 4.5, 10), stone, floor_m, [-1], Vector2(12.8, 15.2), Vector2(12.8, 15.2))
+	_build_west_wing(world, stone, floor_m, wood)
 	var tc := Vector3(0, 0, 6)
 	world.add_box(self, tc + Vector3(0, -0.1, 0), Vector3(2.4, 0.2, 6), floor_m)
 	world.add_box(self, tc + Vector3(0, 2.95, 0), Vector3(2.4, 0.3, 6), stone)
@@ -116,11 +124,15 @@ func build(world: World) -> void:
 		if i == 3:
 			c["node"].rotation.y = -PI / 2
 		chests.append(c)
+	# Su basmış odadaki sandık (chests[4])
+	var c5 := make_chest(world, self, Vector3(-17.0, 0, 16.0), 1005, GameState.opened_chests.has(1005))
+	c5["node"].rotation.y = PI / 2
+	chests.append(c5)
 	world.add_occluder(self, Vector3(0, 4.8, 14), Vector3(10, 0.3, 10))
 	world.add_occluder(self, Vector3(0, 3.5, 0), Vector3(6, 0.3, 6))
 
 
-func _room(world: World, c: Vector3, size: Vector3, wall: Material, floor_m: Material, zdoors: Array, xdoor: Vector2) -> void:
+func _room(world: World, c: Vector3, size: Vector3, wall: Material, floor_m: Material, zdoors: Array, xdoor: Vector2, xdoor_neg := Vector2.ZERO) -> void:
 	var hx := size.x * 0.5
 	var hz := size.z * 0.5
 	world.add_box(self, c + Vector3(0, -0.1, 0), Vector3(size.x, 0.2, size.z), floor_m)
@@ -134,7 +146,14 @@ func _room(world: World, c: Vector3, size: Vector3, wall: Material, floor_m: Mat
 			world.add_box(self, Vector3(c.x, (size.y + 2.8) * 0.5, z), Vector3(2.4, size.y - 2.8, 0.4), wall)
 		else:
 			world.add_box(self, Vector3(c.x, size.y * 0.5, z), Vector3(size.x, size.y, 0.4), wall)
-	world.add_box(self, Vector3(c.x - hx, size.y * 0.5, c.z), Vector3(0.4, size.y, size.z), wall)
+	if xdoor_neg == Vector2.ZERO:
+		world.add_box(self, Vector3(c.x - hx, size.y * 0.5, c.z), Vector3(0.4, size.y, size.z), wall)
+	else:
+		var z0 := c.z - hz
+		var z1 := c.z + hz
+		world.add_box(self, Vector3(c.x - hx, size.y * 0.5, (z0 + xdoor_neg.x) * 0.5), Vector3(0.4, size.y, xdoor_neg.x - z0), wall)
+		world.add_box(self, Vector3(c.x - hx, size.y * 0.5, (xdoor_neg.y + z1) * 0.5), Vector3(0.4, size.y, z1 - xdoor_neg.y), wall)
+		world.add_box(self, Vector3(c.x - hx, (size.y + 2.8) * 0.5, (xdoor_neg.x + xdoor_neg.y) * 0.5), Vector3(0.4, size.y - 2.8, xdoor_neg.y - xdoor_neg.x), wall)
 	if xdoor == Vector2.ZERO:
 		world.add_box(self, Vector3(c.x + hx, size.y * 0.5, c.z), Vector3(0.4, size.y, size.z), wall)
 	else:
@@ -143,6 +162,68 @@ func _room(world: World, c: Vector3, size: Vector3, wall: Material, floor_m: Mat
 		world.add_box(self, Vector3(c.x + hx, size.y * 0.5, (z0 + xdoor.x) * 0.5), Vector3(0.4, size.y, xdoor.x - z0), wall)
 		world.add_box(self, Vector3(c.x + hx, size.y * 0.5, (xdoor.y + z1) * 0.5), Vector3(0.4, size.y, z1 - xdoor.y), wall)
 		world.add_box(self, Vector3(c.x + hx, (size.y + 2.8) * 0.5, (xdoor.x + xdoor.y) * 0.5), Vector3(0.4, size.y - 2.8, xdoor.y - xdoor.x), wall)
+
+
+## Batı kanadı: kazmayla açılan çökmüş geçit ve su basmış oda (içinde sandık)
+func _build_west_wing(world: World, stone: Material, floor_m: Material, wood: Material) -> void:
+	var cz := 14.0
+	world.add_box(self, Vector3(-8, -0.1, cz), Vector3(6, 0.2, 2.4), floor_m)
+	world.add_box(self, Vector3(-8, 2.95, cz), Vector3(6, 0.3, 2.4), stone)
+	world.add_box(self, Vector3(-8, 1.4, cz - 1.35), Vector3(6, 2.8, 0.3), stone)
+	world.add_box(self, Vector3(-8, 1.4, cz + 1.35), Vector3(6, 2.8, 0.3), stone)
+	# çökmüş tavan parçaları ve kırık kirişler
+	world.add_box(self, Vector3(-9.5, 2.5, cz), Vector3(0.2, 0.2, 2.4), wood, false, 0.4)
+	rubble_pos = ORIGIN + Vector3(-7.5, 0.5, cz)
+	if not GameState.rubble_cleared:
+		rubble = Node3D.new()
+		rubble.position = Vector3(-7.5, 0, cz)
+		add_child(rubble)
+		var rm := World.stone_mat(Color(0.36, 0.32, 0.27))
+		world.add_box(rubble, Vector3(0, 0.6, 0), Vector3(1.2, 1.2, 2.3), rm)
+		world.add_box(rubble, Vector3(0.3, 1.6, -0.4), Vector3(0.9, 0.8, 1.2), rm, true, 0.5)
+		world.add_box(rubble, Vector3(-0.2, 1.8, 0.5), Vector3(0.8, 0.9, 1.0), rm, true, -0.3)
+		world.add_box(rubble, Vector3(0.1, 2.5, 0), Vector3(1.0, 0.6, 2.2), rm, true, 0.2)
+	# su basmış oda
+	_room(world, Vector3(-15, 0, 14), Vector3(8, 3.5, 8), stone, floor_m, [], Vector2(12.8, 15.2))
+	flood_water = MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(7.6, 7.6)
+	flood_water.mesh = pm
+	flood_water.material_override = world.water_mat
+	flood_water.position = Vector3(-15, 0.85, 14)
+	add_child(flood_water)
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(0.3, 0.6, 0.9)
+	glow.light_energy = 0.7
+	glow.omni_range = 7.0
+	glow.position = Vector3(-15, 2.6, 14)
+	add_child(glow)
+	_torch(world, Vector3(-11.4, 1.8, 11.0), wood)
+
+
+func in_flood(p: Vector3) -> bool:
+	return FLOOD_AABB.has_point(p - ORIGIN)
+
+
+## Kazma darbesi: enkaz yeterince vurulunca geçit açılır
+func hit_rubble() -> bool:
+	if rubble == null:
+		return false
+	GameState.rubble_hits += 1
+	var tw := create_tween()
+	tw.tween_property(rubble, "position:x", rubble.position.x + 0.08, 0.05)
+	tw.tween_property(rubble, "position:x", rubble.position.x, 0.05)
+	if GameState.rubble_hits >= RUBBLE_HITS:
+		GameState.rubble_cleared = true
+		var r := rubble
+		rubble = null
+		for b in r.find_children("*", "StaticBody3D", true, false):
+			b.queue_free()
+		var t2 := create_tween()
+		t2.tween_property(r, "position:y", -3.0, 1.5).set_trans(Tween.TRANS_QUAD)
+		t2.tween_callback(r.queue_free)
+		return true
+	return false
 
 
 func _refresh_pedestals() -> void:

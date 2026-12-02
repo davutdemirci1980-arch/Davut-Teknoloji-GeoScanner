@@ -9,6 +9,7 @@ const WEATHERS := {
 	"ruzgar": {"name": "Rüzgârlı", "fog": 0.010, "wind": 2.2, "rain": 0.0},
 	"sis": {"name": "Sisli", "fog": 0.05, "wind": 0.4, "rain": 0.0},
 	"yagmur": {"name": "Yağmurlu", "fog": 0.022, "wind": 1.6, "rain": 1.0},
+	"firtina": {"name": "Fırtına", "fog": 0.03, "wind": 2.6, "rain": 1.0, "storm": true},
 }
 const QUALITY_NAMES := ["Düşük", "Orta", "Yüksek", "Ultra"]
 
@@ -32,6 +33,10 @@ var res_scale := 1.0
 var _fps_acc := 0.0
 var _fps_n := 0
 var auto_time := true
+var lightning: DirectionalLight3D
+var thunder_snd: AudioStreamPlayer
+var strikes := 0
+var _strike_cd := 6.0
 
 
 func setup(e: Environment, s: DirectionalLight3D, sm: ProceduralSkyMaterial, w: World, p: Player) -> void:
@@ -65,6 +70,15 @@ func setup(e: Environment, s: DirectionalLight3D, sm: ProceduralSkyMaterial, w: 
 	rain.position = Vector3(0, 10, -3)
 	wind_snd = _loop(Sfx.wind(), -12)
 	rain_snd = _loop(Sfx.rain(), -80)
+	lightning = DirectionalLight3D.new()
+	lightning.light_color = Color(0.8, 0.85, 1.0)
+	lightning.light_energy = 0.0
+	lightning.rotation = Vector3(-1.1, 0.7, 0)
+	lightning.visible = false
+	add_child(lightning)
+	thunder_snd = AudioStreamPlayer.new()
+	thunder_snd.stream = Sfx.thunder()
+	add_child(thunder_snd)
 	river_snd = _loop(Sfx.river(), -80)
 	night_snd = _loop(Sfx.crickets(), -80)
 	_apply_time(true)
@@ -97,6 +111,21 @@ func weather_name() -> String:
 	return WEATHERS[GameState.weather]["name"]
 
 
+## Yıldırım: ışık çakması + gecikmeli gök gürültüsü
+func strike() -> void:
+	strikes += 1
+	lightning.visible = true
+	var tw := create_tween()
+	tw.tween_property(lightning, "light_energy", 4.0, 0.05)
+	tw.tween_property(lightning, "light_energy", 0.4, 0.08)
+	tw.tween_property(lightning, "light_energy", 3.0, 0.05)
+	tw.tween_property(lightning, "light_energy", 0.0, 0.35)
+	tw.tween_callback(func(): lightning.visible = false)
+	get_tree().create_timer(randf_range(0.3, 1.6)).timeout.connect(func():
+		if not in_cave:
+			thunder_snd.play())
+
+
 func set_weather(w: String) -> void:
 	GameState.weather = w
 	_apply_weather_targets()
@@ -119,6 +148,11 @@ func _process(delta: float) -> void:
 	cur_wind = lerpf(cur_wind, wd["wind"], k)
 	cur_rain = lerpf(cur_rain, wd["rain"], k)
 	_apply_time(false)
+	if not in_cave and wd.get("storm", false) and cur_rain > 0.6:
+		_strike_cd -= delta
+		if _strike_cd <= 0.0:
+			_strike_cd = randf_range(5.0, 14.0)
+			strike()
 	world.set_wind(cur_wind)
 	player.set_night(is_night())
 	# Sesler
@@ -202,6 +236,26 @@ func apply_settings() -> void:
 	player.flashlight.shadow_enabled = q >= 2
 
 
+## Otomatik grafik optimizasyonu: çözünürlük en alttayken FPS hâlâ çok düşükse kaliteyi bir kademe indirir
+var _slow_windows := 0
+func auto_quality(fps: float, target: float) -> bool:
+	if not GameState.settings.get("autoq", true):
+		return false
+	if res_scale <= 0.51 and fps < target * 0.6:
+		_slow_windows += 1
+	else:
+		_slow_windows = 0
+	var q: int = GameState.settings["quality"]
+	if _slow_windows >= 3 and q > 0:
+		_slow_windows = 0
+		GameState.settings["quality"] = q - 1
+		GameState.save_settings()
+		apply_settings()
+		GameState.message.emit("Performans için grafik kalitesi düşürüldü: %s" % QUALITY_NAMES[q - 1])
+		return true
+	return false
+
+
 func _dynamic_resolution(delta: float) -> void:
 	if not GameState.settings["dynres"]:
 		return
@@ -213,6 +267,7 @@ func _dynamic_resolution(delta: float) -> void:
 	_fps_acc = 0.0
 	_fps_n = 0
 	var target := float(GameState.settings["fps"])
+	auto_quality(fps, target)
 	if fps < target * 0.85:
 		res_scale = maxf(0.5, res_scale - 0.05)
 	elif fps > target * 0.97:

@@ -10,18 +10,70 @@ signal message(text: String)
 
 const SAVE_PATH := "user://gold_hunter_save.json"
 const SETTINGS_PATH := "user://settings.cfg"
-const SAVE_VERSION := 2
+const SAVE_VERSION := 3
+const MAX_LEVEL := 100
+const FOG_N := 64          # keşif sisi ızgarası (2 m hücre)
 const AUTOSAVE_INTERVAL := 20.0
 const MAX_ENERGY := 100.0
 
 const DETECTORS := {
-	"gh1": {"name": "GH-1 Başlangıç", "range": 1.3, "disc": 0.45, "mineral_rej": 0.25, "price": 0, "level": 1,
+	"gh1": {"tech": "VLF", "name": "GH-1 Başlangıç", "range": 1.3, "disc": 0.45, "mineral_rej": 0.25, "price": 0, "level": 1,
 		"desc": "Temel cihaz. Sığ hedefler, zayıf ayrım."},
-	"gh2": {"name": "GH-2 Pro", "range": 1.8, "disc": 0.75, "mineral_rej": 0.6, "price": 1500, "level": 3,
+	"gh2": {"tech": "VLF", "name": "GH-2 Pro", "range": 1.8, "disc": 0.75, "mineral_rej": 0.6, "price": 1500, "level": 3,
 		"desc": "Daha derin algılama, iyi metal ayrımı, mineral filtresi."},
-	"dm3": {"name": "DeepMax 3", "range": 2.6, "disc": 0.92, "mineral_rej": 0.85, "price": 5000, "level": 5,
+	"dm3": {"tech": "VLF", "name": "DeepMax 3", "range": 2.6, "disc": 0.92, "mineral_rej": 0.85, "price": 5000, "level": 5,
 		"desc": "Profesyonel derin arama cihazı. Hassas ayrım."},
+	"pi1": {"tech": "PI", "name": "PulseMax PI", "range": 3.0, "disc": 0.1, "mineral_rej": 0.97, "price": 4000, "level": 7,
+		"desc": "Pulse Induction: en derin algılama, mineral etkilenmez, ama metal ayrımı yok."},
 }
+## Satın alınabilir ekipman ve araçlar
+const EQUIPMENT := {
+	"battery": {"name": "Yedek Batarya", "desc": "Cihaz bataryasını %100 doldurur.", "price": 80, "level": 1, "consumable": true},
+	"torch": {"name": "Meşale", "desc": "Yeraltında geniş, sıcak ışık.", "price": 150, "level": 1},
+	"nightvision": {"name": "Gece Görüş Gözlüğü", "desc": "Karanlıkta yeşil gece görüşü.", "price": 1800, "level": 5},
+	"gpr": {"name": "Sanal Yer Radarı (GPR)", "desc": "Baktığın yöndeki 12 m'lik dikey kesiti 4 m derinliğe kadar çizer + 3 eksen gradyometre.", "price": 3000, "level": 4},
+	"tent": {"name": "Kamp Çadırı", "desc": "Kamp kur, uyu: enerji dolar, zaman ilerler.", "price": 400, "level": 2},
+	"generator": {"name": "Jeneratör ve Şarj İstasyonu", "desc": "Kampta cihaz bataryasını şarj eder (çadır gerekir).", "price": 1200, "level": 3},
+	"atv": {"name": "ATV", "desc": "Hızlı ulaşım. Sürerken dedektör ve kazı kapalı.", "price": 3500, "level": 4},
+	"drone": {"name": "Keşif Drone'u", "desc": "Havadan keşif: haritanın gizli bölümlerini açar (60 sn uçuş).", "price": 2500, "level": 6},
+	"laptop": {"name": "Taşınabilir Analiz Bilgisayarı", "desc": "Analiz ekranında 4D: derinlik katmanlarını zaman içinde oynatır.", "price": 1500, "level": 3},
+}
+const HQ_PRICES := [2500, 6000, 15000]   # merkez binası seviye 1..3
+## Yetenek ağacı: her dal 10 kademe, seviye başına 1 puan
+const SKILLS := {
+	"kazici": {"name": "Kazıcı", "desc": "Kademe başına +%6 kazı hızı, -%5 kazı enerjisi"},
+	"dedektor": {"name": "Dedektör Ustası", "desc": "Kademe başına +%4 algılama menzili"},
+	"tuccar": {"name": "Tüccar", "desc": "Kademe başına +%3 satış ve açık artırma fiyatı"},
+	"dayaniklilik": {"name": "Usta Bakım", "desc": "Kademe başına -%8 aşınma ve batarya tüketimi"},
+	"kasif": {"name": "Kâşif", "desc": "Kademe başına +%4 yürüme hızı, daha geniş keşif alanı, +şans"},
+}
+const SKILL_MAX := 10
+const ACHIEVEMENTS := {
+	"ilk_bulus": {"text": "İlk değerli buluntu", "title": "Acemi Avcı"},
+	"yuz_kazi": {"text": "100 kazı yap", "title": "Kürek Ustası"},
+	"bin_kazi": {"text": "1000 kazı yap", "title": "Toprak Fatihi"},
+	"tarama10": {"text": "10 gradyometre taraması", "title": "Jeofizikçi"},
+	"zengin": {"text": "Toplam 50.000 Akçe kazan", "title": "Altın Baron"},
+	"efsane": {"text": "Efsanevi bir eşya bul", "title": "Efsane Avcısı"},
+	"muze10": {"text": "Müzeye 10 eser bağışla", "title": "Küratör"},
+	"kasif": {"text": "Haritanın %80'ini keşfet", "title": "Haritacı"},
+	"seviye25": {"text": "Seviye 25'e ulaş", "title": "Kıdemli Kâşif"},
+	"seviye50": {"text": "Seviye 50'ye ulaş", "title": "Usta Kâşif"},
+	"seviye100": {"text": "Seviye 100'e ulaş", "title": "Efsanevi Kâşif"},
+	"rakip": {"text": "Rakiplerden önce 10 değerli hedef çıkar", "title": "Rakipsiz"},
+	"hikaye": {"text": "Hikâye görevlerini bitir", "title": "Kayıp Vadi'nin Kâşifi"},
+	"set": {"text": "Bir uygarlık setinin 8 türünü topla", "title": "Koleksiyoner"},
+	"artirma": {"text": "Açık artırmada eşya sat", "title": "Müzayedeci"},
+}
+## Hikâye görevleri (Profesör Ayla)
+const STORY := [
+	{"text": "Dedektörle 3 değerli eşya bul.", "check": "valuable3", "money": 300, "xp": 150},
+	{"text": "Gradyometreyle bir tarama yap ve analiz et.", "check": "scan1", "money": 400, "xp": 200},
+	{"text": "Harabenin altındaki kayıp odayı bul.", "check": "chamber", "money": 800, "xp": 400},
+	{"text": "Yeraltındaki şifreli kapıyı aç.", "check": "puzzle", "money": 1200, "xp": 600},
+	{"text": "Efsanevi hazine haritasının gösterdiği yeri kaz.", "check": "legend", "money": 3000, "xp": 1500},
+	{"text": "Müzene 5 eser bağışla.", "check": "museum5", "money": 5000, "xp": 2500},
+]
 const GRADIOMETER_PRICE := 0
 const PICKAXE_PRICE := 0
 const ENERGY_DRINK := {"price": 60, "energy": 50.0}
@@ -83,7 +135,36 @@ var weather := "acik"
 var stats := {"dig": 0, "scan": 0, "walk": 0.0}
 
 # Ayarlar
-var settings := {"quality": 1, "fps": 60, "sens": 1.0, "volume": 0.8, "dynres": true}
+# Faz 3
+var world_seed := 0             # 0: eski kayıt (sabit hazine yerleri)
+var battery := 100.0
+var calibration := 1.0          # 1 = kalibre, düştükçe VDI kayar ve zemin gürültüsü artar
+var sensitivity := 1.0
+var iron_filter := false
+var equipment: Array = []
+var light_mode := "flashlight"  # flashlight / torch / nightvision / off
+var hq_level := 0
+var skills := {"kazici": 0, "dedektor": 0, "tuccar": 0, "dayaniklilik": 0, "kasif": 0}
+var achievements: Array = []
+var title := ""
+var museum: Array = []          # bağışlanan eşyalar
+var auctions: Array = []        # [{item, start, bid, bidder, end}]
+var set_rewards: Array = []     # "ci:small" / "ci:full"
+var explored := PackedByteArray()
+var story_step := 0
+var hint_targets: Array = []    # ipucu haritası alınan hedef id'leri
+var legend_map := false
+var rival_taken: Array = []     # rakiplerin çıkardığı hedef id'leri
+var beat_rivals := 0
+var camp := []                  # [x, y, z] kamp yeri
+var atv_pos := []               # [x, y, z, yaw]
+var side_quest := {}            # {target_id, text, money, xp}
+var earned_total := 0
+var rubble_cleared := false
+var region_rewards: Array = []
+var rubble_hits := 0
+
+var settings := {"quality": 1, "fps": 60, "sens": 1.0, "volume": 0.8, "dynres": true, "autoq": true}
 
 var world = null
 var player = null
@@ -93,7 +174,17 @@ var loaded := false
 
 func _ready() -> void:
 	load_settings()
+	# Otomatik test: temiz durum ve sabit (tekrarlanabilir) hazine yerleşimi
+	var args := OS.get_cmdline_user_args()
+	if args.has("--autotest") or (args.size() > 0 and args[0].begins_with("--shots")):
+		if FileAccess.file_exists(SAVE_PATH):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+		world_seed = 0
+		refresh_daily()
+		return
 	load_game()
+	if not loaded and world_seed == 0:
+		world_seed = randi() % 900000 + 1
 	refresh_daily()
 
 
@@ -104,6 +195,8 @@ func _process(delta: float) -> void:
 		save_game()
 	if energy < MAX_ENERGY:
 		energy = minf(MAX_ENERGY, energy + delta * 0.6)
+	if not auctions.is_empty():
+		_tick_auctions(delta)
 
 
 func _notification(what: int) -> void:
@@ -119,13 +212,32 @@ func det() -> Dictionary:
 
 func detector_range() -> float:
 	var r: float = det()["range"]
-	return r * (0.6 if durability["detector"] <= 0.0 else 1.0)
+	r *= 0.6 if durability["detector"] <= 0.0 else 1.0
+	r *= lerpf(0.75, 1.2, clampf((sensitivity - 0.5), 0.0, 1.0))
+	return r * (1.0 + skills["dedektor"] * 0.04)
+
+func is_pi() -> bool:
+	return det().get("tech", "VLF") == "PI"
+
+func has_eq(id: String) -> bool:
+	return equipment.has(id)
+
+## Batarya tüketimi (saniyede %)
+func drain_battery(delta: float, rate: float) -> void:
+	battery = maxf(0.0, battery - delta * rate * (1.0 - skills["dayaniklilik"] * 0.08))
+
+## Kalibrasyon zamanla ve sarsıntıyla bozulur
+func drift_calibration(delta: float) -> void:
+	calibration = maxf(0.4, calibration - delta * 0.0012)
 
 func max_dig_depth() -> float:
 	return [2.8, 3.0, 3.2, 3.4][upgrades["shovel"]]   # yeraltı odası/mağara ücretsiz erişilebilir
 
 func dig_step() -> float:
-	return [0.22, 0.3, 0.38, 0.46][upgrades["shovel"]]
+	return [0.22, 0.3, 0.38, 0.46][upgrades["shovel"]] * (1.0 + skills["kazici"] * 0.06)
+
+func dig_energy_mul() -> float:
+	return 1.0 - skills["kazici"] * 0.05
 
 func scan_sizes() -> Array:
 	return [9, 11, 13].slice(0, 1 + mini(upgrades["scanner"], 2))
@@ -134,7 +246,21 @@ func scan_noise() -> float:
 	return [0.10, 0.06, 0.035, 0.015][upgrades["scanner"]]
 
 func level() -> int:
-	return int(floor(sqrt(xp / 60.0))) + 1
+	return mini(MAX_LEVEL, int(floor(sqrt(xp / 60.0))) + 1)
+
+func skill_points() -> int:
+	var spent := 0
+	for k in skills:
+		spent += int(skills[k])
+	return level() - 1 - spent
+
+func learn_skill(k: String) -> bool:
+	if not skills.has(k) or skills[k] >= SKILL_MAX or skill_points() <= 0:
+		return false
+	skills[k] += 1
+	stats_changed.emit()
+	save_game()
+	return true
 
 func xp_for(lvl: int) -> int:
 	return int(pow(lvl - 1, 2) * 60)
@@ -145,7 +271,8 @@ func add_xp(v: int) -> void:
 	var before := level()
 	xp += v
 	if level() > before:
-		message.emit("SEVİYE ATLADIN! Seviye %d" % level())
+		message.emit("SEVİYE ATLADIN! Seviye %d  (+1 yetenek puanı)" % level())
+		check_achievements()
 	stats_changed.emit()
 
 func use_energy(v: float) -> bool:
@@ -156,7 +283,7 @@ func use_energy(v: float) -> bool:
 	return true
 
 func wear(item: String, v: float) -> void:
-	durability[item] = maxf(0.0, durability[item] - v)
+	durability[item] = maxf(0.0, durability[item] - v * (1.0 - skills["dayaniklilik"] * 0.08))
 	stats_changed.emit()
 
 func repair_price(item: String) -> int:
@@ -225,21 +352,246 @@ func claim_special(id: String) -> bool:
 # --- Ekonomi ---
 func add_money(v: int) -> void:
 	money += v
+	if v > 0:
+		earned_total += v
 	money_changed.emit()
 
-func add_item(item_name: String, value: int, kind := "") -> void:
-	inventory.append({"name": item_name, "value": value, "kind": kind})
+func add_item(item_name: String, value: int, kind := "", rarity := -1) -> void:
+	var c := Catalog.find(item_name)
+	if rarity < 0:
+		rarity = int(c["rarity"]) if not c.is_empty() else Catalog.rarity_for_value(value)
+	inventory.append({"name": item_name, "value": value, "kind": kind, "rarity": rarity})
 	total_found += 1
-	if COLLECTIBLES.has(item_name) and not collection.has(item_name):
+	if rarity >= 1 and not achievements.has("ilk_bulus"):
+		unlock("ilk_bulus")
+	if rarity >= 3:
+		unlock("efsane")
+	if (COLLECTIBLES.has(item_name) or not c.is_empty()) and not collection.has(item_name):
 		collection.append(item_name)
-		message.emit("Koleksiyona eklendi: %s (%d/%d)" % [item_name, collection.size(), COLLECTIBLES.size()])
-		if collection.size() >= 4:
+		var old_n := 0
+		for x in collection:
+			if COLLECTIBLES.has(x):
+				old_n += 1
+		message.emit("Koleksiyona eklendi: %s (%s)" % [item_name, Catalog.RARITY[rarity]])
+		if old_n >= 4:
 			complete_special("collector")
+		if not c.is_empty():
+			_check_set(int(c["culture"]))
 	inventory_changed.emit()
 
-## Satış merkezi fiyatı: seviye bonusu (%3/seviye, en çok %30)
+func _check_set(ci: int) -> void:
+	var pr := Catalog.culture_progress(collection, ci)
+	var cn: String = Catalog.CULTURES[ci]
+	if pr["objects"] >= Catalog.OBJECTS.size() and not set_rewards.has("%d:small" % ci):
+		set_rewards.append("%d:small" % ci)
+		add_money(Catalog.SET_SMALL["money"])
+		add_xp(Catalog.SET_SMALL["xp"])
+		unlock("set")
+		message.emit("SET ÖDÜLÜ: %s uygarlığının 8 eşya türü! +%d Akçe" % [cn, Catalog.SET_SMALL["money"]])
+	if pr["total"] >= Catalog.OBJECTS.size() * Catalog.MATERIALS.size() and not set_rewards.has("%d:full" % ci):
+		set_rewards.append("%d:full" % ci)
+		add_money(Catalog.SET_FULL["money"])
+		add_xp(Catalog.SET_FULL["xp"])
+		message.emit("TAM SET: %s koleksiyonu tamamlandı! +%d Akçe" % [cn, Catalog.SET_FULL["money"]])
+
+func sell_bonus() -> float:
+	return minf(0.3, (level() - 1) * 0.03) + skills["tuccar"] * 0.03 + minf(0.25, museum.size() * 0.005) + hq_level * 0.05
+
+## Satış merkezi fiyatı: seviye (%3/seviye, en çok %30), tüccar yeteneği, müze ve merkez bonusu
 func sell_price(value: int) -> int:
-	return int(value * (1.0 + minf(0.3, (level() - 1) * 0.03)))
+	return int(value * (1.0 + sell_bonus()))
+
+# --- Başarımlar ---
+func unlock(id: String) -> void:
+	if achievements.has(id) or not ACHIEVEMENTS.has(id):
+		return
+	achievements.append(id)
+	if title == "":
+		title = ACHIEVEMENTS[id]["title"]
+	add_xp(100)
+	message.emit("BAŞARIM: %s — unvan: \"%s\"" % [ACHIEVEMENTS[id]["text"], ACHIEVEMENTS[id]["title"]])
+
+func check_achievements() -> void:
+	if int(stats["dig"]) >= 100: unlock("yuz_kazi")
+	if int(stats["dig"]) >= 1000: unlock("bin_kazi")
+	if int(stats["scan"]) >= 10: unlock("tarama10")
+	if earned_total >= 50000: unlock("zengin")
+	if museum.size() >= 10: unlock("muze10")
+	if explored_ratio() >= 0.8: unlock("kasif")
+	if level() >= 25: unlock("seviye25")
+	if level() >= 50: unlock("seviye50")
+	if level() >= 100: unlock("seviye100")
+	if beat_rivals >= 10: unlock("rakip")
+	if story_step >= STORY.size(): unlock("hikaye")
+
+# --- Keşif sisi ---
+func reveal(x: float, z: float, radius: float) -> void:
+	if explored.size() != FOG_N * FOG_N:
+		explored.resize(FOG_N * FOG_N)
+		explored.fill(0)
+	var cr := int(ceil(radius / 2.0))
+	var cx := int((x + 64.0) / 2.0)
+	var cz := int((z + 64.0) / 2.0)
+	for dz in range(-cr, cr + 1):
+		for dx in range(-cr, cr + 1):
+			var ix := cx + dx
+			var iz := cz + dz
+			if ix < 0 or iz < 0 or ix >= FOG_N or iz >= FOG_N or dx * dx + dz * dz > cr * cr:
+				continue
+			explored[iz * FOG_N + ix] = 1
+
+## Bölgesel keşif ödülü: 4×4 bölgeden biri %70 keşfedilince
+func check_regions() -> void:
+	if explored.size() != FOG_N * FOG_N:
+		return
+	var q := FOG_N / 4
+	for rz in 4:
+		for rx in 4:
+			var key := "%d,%d" % [rx, rz]
+			if region_rewards.has(key):
+				continue
+			var n := 0
+			for z in range(rz * q, (rz + 1) * q):
+				for x in range(rx * q, (rx + 1) * q):
+					n += explored[z * FOG_N + x]
+			if n >= q * q * 0.7:
+				region_rewards.append(key)
+				add_money(250)
+				add_xp(100)
+				message.emit("BÖLGE KEŞFEDİLDİ! +250 Akçe, +100 XP")
+	check_achievements()
+
+
+func is_explored(x: float, z: float) -> bool:
+	if explored.size() != FOG_N * FOG_N:
+		return false
+	var ix := clampi(int((x + 64.0) / 2.0), 0, FOG_N - 1)
+	var iz := clampi(int((z + 64.0) / 2.0), 0, FOG_N - 1)
+	return explored[iz * FOG_N + ix] == 1
+
+func explored_ratio() -> float:
+	if explored.size() != FOG_N * FOG_N:
+		return 0.0
+	var n := 0
+	for v in explored:
+		n += v
+	return n / float(FOG_N * FOG_N)
+
+# --- Müze ---
+func donate(idx: int) -> bool:
+	if idx < 0 or idx >= inventory.size() or hq_level < 1:
+		return false
+	museum.append(inventory[idx])
+	inventory.remove_at(idx)
+	add_xp(25)
+	check_achievements()
+	inventory_changed.emit()
+	save_game()
+	return true
+
+# --- Açık artırma (çevrimdışı NPC alıcılar) ---
+const BIDDERS := ["Koleksiyoncu Nail", "Antikacı Feride", "Tüccar Rıza", "Müzeci Leman", "Bay Gizemli"]
+const AUCTION_TIME := 90.0
+
+func auction_slots() -> int:
+	return hq_level
+
+func start_auction(idx: int) -> bool:
+	if idx < 0 or idx >= inventory.size() or auctions.size() >= auction_slots():
+		return false
+	var it: Dictionary = inventory[idx]
+	inventory.remove_at(idx)
+	var start := int(int(it["value"]) * 0.8)
+	auctions.append({"item": it, "start": start, "bid": 0, "bidder": "", "left": AUCTION_TIME, "log": []})
+	inventory_changed.emit()
+	save_game()
+	return true
+
+## Teklifler, eşyanın değeri ve nadirliğinden türetilen bir tavan fiyata doğru yükselir.
+func _tick_auctions(delta: float) -> void:
+	for a in auctions.duplicate():
+		a["left"] = float(a["left"]) - delta
+		var it: Dictionary = a["item"]
+		var rar := Catalog.rarity_of(it)
+		var ceiling := int(int(it["value"]) * (1.15 + rar * 0.25 + skills["tuccar"] * 0.03))
+		if randf() < delta * 0.25 and int(a["bid"]) < ceiling:
+			var nb := maxi(int(a["start"]), int(a["bid"]) + maxi(5, int(int(it["value"]) * randf_range(0.03, 0.12))))
+			a["bid"] = mini(nb, ceiling)
+			a["bidder"] = BIDDERS[randi() % BIDDERS.size()]
+			a["log"].append("%s: %d" % [a["bidder"], a["bid"]])
+		if float(a["left"]) <= 0.0:
+			auctions.erase(a)
+			if int(a["bid"]) > 0:
+				add_money(int(a["bid"]))
+				unlock("artirma")
+				message.emit("Açık artırma bitti: %s → %s, %d Akçe" % [it["name"], a["bidder"], a["bid"]])
+			else:
+				inventory.append(it)
+				message.emit("Açık artırmada teklif gelmedi: %s geri döndü." % it["name"])
+			inventory_changed.emit()
+
+# --- Ekipman satın alma ---
+func buy_equipment(id: String) -> String:
+	if not EQUIPMENT.has(id):
+		return "Bilinmeyen ürün."
+	var e: Dictionary = EQUIPMENT[id]
+	if not e.get("consumable", false) and equipment.has(id):
+		return "Zaten sahipsin."
+	if level() < int(e["level"]):
+		return "Seviye %d gerekli." % e["level"]
+	if money < int(e["price"]):
+		return "Yeterli Akçe yok."
+	money -= int(e["price"])
+	if id == "battery":
+		battery = 100.0
+	else:
+		equipment.append(id)
+	money_changed.emit()
+	stats_changed.emit()
+	save_game()
+	return "OK"
+
+func hq_price() -> int:
+	return HQ_PRICES[hq_level] if hq_level < HQ_PRICES.size() else -1
+
+func buy_hq() -> String:
+	var p := hq_price()
+	if p < 0: return "Merkez en üst seviyede."
+	if level() < 3: return "Seviye 3 gerekli."
+	if money < p: return "Yeterli Akçe yok."
+	money -= p
+	hq_level += 1
+	money_changed.emit()
+	save_game()
+	return "OK"
+
+# --- Hikâye ---
+func story_ready() -> bool:
+	if story_step >= STORY.size():
+		return false
+	var valuable := 0
+	for it in inventory:
+		if int(it["value"]) >= 50:
+			valuable += 1
+	match STORY[story_step]["check"]:
+		"valuable3": return total_found >= 3 and (valuable >= 3 or total_found >= 6)
+		"scan1": return int(stats["scan"]) >= 1
+		"chamber": return chamber_open
+		"puzzle": return puzzle_solved
+		"legend": return found_ids.has(997)
+		"museum5": return museum.size() >= 5
+	return false
+
+func claim_story() -> bool:
+	if not story_ready():
+		return false
+	var st: Dictionary = STORY[story_step]
+	add_money(int(st["money"]))
+	add_xp(int(st["xp"]))
+	story_step += 1
+	check_achievements()
+	save_game()
+	return true
 
 func sell_item(idx: int) -> int:
 	if idx < 0 or idx >= inventory.size():
@@ -355,6 +707,13 @@ func save_game() -> void:
 		"has_pickaxe": has_pickaxe, "tool": tool, "collection": collection, "daily_date": daily_date,
 		"daily": daily, "special_done": special_done, "special_claimed": special_claimed,
 		"time_of_day": time_of_day, "weather": weather, "stats": stats,
+		"world_seed": world_seed, "battery": battery, "calibration": calibration, "sensitivity": sensitivity,
+		"iron_filter": iron_filter, "equipment": equipment, "light_mode": light_mode, "hq_level": hq_level,
+		"skills": skills, "achievements": achievements, "title": title, "museum": museum, "auctions": auctions,
+		"set_rewards": set_rewards, "explored": Marshalls.raw_to_base64(explored.compress(FileAccess.COMPRESSION_DEFLATE)) if explored.size() > 0 else "",
+		"story_step": story_step, "hint_targets": hint_targets, "legend_map": legend_map, "rival_taken": rival_taken,
+		"beat_rivals": beat_rivals, "camp": camp, "atv_pos": atv_pos, "side_quest": side_quest, "earned_total": earned_total,
+		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -419,6 +778,41 @@ func load_game() -> void:
 	var st: Dictionary = d.get("stats", {})
 	for k in stats.keys():
 		stats[k] = st.get(k, stats[k])
+	# Faz 3 alanları (eski kayıtlarda yoksa varsayılan)
+	world_seed = int(d.get("world_seed", 0))
+	battery = float(d.get("battery", 100.0))
+	calibration = float(d.get("calibration", 1.0))
+	sensitivity = float(d.get("sensitivity", 1.0))
+	iron_filter = bool(d.get("iron_filter", false))
+	equipment = d.get("equipment", [])
+	light_mode = str(d.get("light_mode", "flashlight"))
+	hq_level = int(d.get("hq_level", 0))
+	var sk: Dictionary = d.get("skills", {})
+	for k in skills.keys():
+		skills[k] = int(sk.get(k, 0))
+	achievements = d.get("achievements", [])
+	title = str(d.get("title", ""))
+	museum = d.get("museum", [])
+	auctions = d.get("auctions", [])
+	set_rewards = d.get("set_rewards", [])
+	explored = PackedByteArray()
+	var ex := str(d.get("explored", ""))
+	if ex != "":
+		explored = Marshalls.base64_to_raw(ex).decompress(FOG_N * FOG_N, FileAccess.COMPRESSION_DEFLATE)
+	story_step = int(d.get("story_step", 0))
+	hint_targets = d.get("hint_targets", []).map(func(x): return int(x))
+	legend_map = bool(d.get("legend_map", false))
+	rival_taken = d.get("rival_taken", []).map(func(x): return int(x))
+	beat_rivals = int(d.get("beat_rivals", 0))
+	camp = d.get("camp", [])
+	atv_pos = d.get("atv_pos", [])
+	side_quest = d.get("side_quest", {})
+	earned_total = int(d.get("earned_total", money))
+	rubble_cleared = bool(d.get("rubble_cleared", false))
+	rubble_hits = int(d.get("rubble_hits", 0))
+	region_rewards = d.get("region_rewards", [])
+	if int(d.get("version", 1)) < 3:
+		earned_total = money
 	loaded = true
 
 
@@ -460,6 +854,33 @@ func reset_game() -> void:
 	time_of_day = 9.0
 	weather = "acik"
 	stats = {"dig": 0, "scan": 0, "walk": 0.0}
+	world_seed = randi() % 900000 + 1   # her yeni oyunda farklı hazine konumları
+	battery = 100.0
+	calibration = 1.0
+	sensitivity = 1.0
+	iron_filter = false
+	equipment = []
+	light_mode = "flashlight"
+	hq_level = 0
+	skills = {"kazici": 0, "dedektor": 0, "tuccar": 0, "dayaniklilik": 0, "kasif": 0}
+	achievements = []
+	title = ""
+	museum = []
+	auctions = []
+	set_rewards = []
+	explored = PackedByteArray()
+	story_step = 0
+	hint_targets = []
+	legend_map = false
+	rival_taken = []
+	beat_rivals = 0
+	camp = []
+	atv_pos = []
+	side_quest = {}
+	earned_total = 0
+	rubble_cleared = false
+	rubble_hits = 0
+	region_rewards = []
 	loaded = false
 	world = null
 	player = null

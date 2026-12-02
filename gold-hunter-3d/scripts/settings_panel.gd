@@ -13,6 +13,7 @@ func _ready() -> void:
 	_row("Grafik kalitesi", "quality", [[0, "Düşük"], [1, "Orta"], [2, "Yüksek"], [3, "Ultra"]])
 	_row("Kare hızı (FPS)", "fps", [[30, "30 FPS"], [60, "60 FPS"]])
 	_row("Dinamik çözünürlük", "dynres", [[true, "Açık"], [false, "Kapalı"]])
+	_row("Otomatik grafik optimizasyonu", "autoq", [[true, "Açık"], [false, "Kapalı"]])
 	_slider("Bakış hassasiyeti", "sens", 0.3, 2.5)
 	_slider("Ses düzeyi", "volume", 0.0, 1.0)
 	_refresh()

@@ -15,6 +15,10 @@ const RUIN_CENTER := Vector2(16.0, 12.0)
 const SPAWN := Vector2(-6.0, -4.0)
 const CAVE := Vector2(-36.0, 30.0)
 const HUT := Vector2(-18.0, 22.0)
+const VILLAGE := Vector2(34.0, 34.0)      # terk edilmiş köy
+const TEMPLE := Vector2(-34.0, -42.0)     # antik tapınak
+const DESERT := Vector2(38.0, -38.0)      # çöl bölgesi merkezi
+const DESERT_R := 20.0
 const ROOM_FLOOR_DEPTH := 5.7   # yeraltı kompleksinin zemin derinliği
 
 ## Metal sınıfları: demir, aluminyum, bakir, gumus, altin, karisik
@@ -30,6 +34,8 @@ const TYPES := {
 	"muska":  {"name": "Gümüş Muska",           "vdi": 81, "mass": 0.6,  "value": 520, "dmin": 0.5, "dmax": 1.3,  "metal": "gumus"},
 	"sandik": {"name": "Gömülü Hazine Sandığı", "vdi": 52, "mass": 2.1,  "value": 0,   "dmin": 1.4, "dmax": 1.85, "metal": "karisik"},
 	"magara": {"name": "Mağara Sandığı",        "vdi": 50, "mass": 1.8,  "value": 0,   "dmin": 0.7, "dmax": 0.7,  "metal": "karisik"},
+	"eser":   {"name": "Antik Eser",            "vdi": 63, "mass": 0.8,  "value": 0,   "dmin": 0.4, "dmax": 1.3,  "metal": "altin"},
+	"efsane": {"name": "Efsanevi Hazine",       "vdi": 70, "mass": 1.6,  "value": 0,   "dmin": 1.2, "dmax": 1.2,  "metal": "altin"},
 	"oda":    {"name": "Yeraltı Odası Kapağı",  "vdi": 40, "mass": 2.3,  "value": 0,   "dmin": 2.5, "dmax": 2.5,  "metal": "demir"},
 }
 const METAL_NAMES := {"demir": "Demir", "aluminyum": "Alüminyum", "bakir": "Bakır/Bronz",
@@ -58,6 +64,9 @@ var chamber_target = null
 var tree_lod: Array = []     # [[near_mmi, far_mmi, trunk_mmi]]
 var view_distance := 90.0
 var map_image: Image
+var lake_center := Vector2(1000, 1000)
+var lake_r := 0.0
+var lake_y := 0.0
 
 
 func generate() -> void:
@@ -78,6 +87,7 @@ func generate() -> void:
 	_build_terrain()
 	_build_collision()
 	_build_voids()
+	_find_lake()
 	_place_targets()
 	_build_trees()
 	_build_rocks()
@@ -85,6 +95,7 @@ func generate() -> void:
 	_build_hut()
 	_build_cave()
 	_build_river()
+	_build_biomes()
 	_build_map_image()
 	if GameState.chamber_open and chamber_target != null:
 		build_entrance()
@@ -286,6 +297,12 @@ func _vertex_color(ix: int, iz: int, n: Vector3) -> Color:
 	var slope := 1.0 - n.y
 	if slope > 0.25:
 		grass = grass.lerp(Color(0.38, 0.36, 0.33), clampf((slope - 0.25) * 4.0, 0.0, 1.0))
+	var dd := Vector2(x, z).distance_to(DESERT)
+	if dd < DESERT_R:
+		var sand := Color(0.76, 0.64, 0.42).lerp(Color(0.68, 0.55, 0.36), v)
+		grass = grass.lerp(sand, clampf((DESERT_R - dd) / 6.0, 0.0, 1.0))
+	if Vector2(x, z).distance_to(lake_center) < lake_r + 2.0:
+		grass = grass.lerp(Color(0.32, 0.3, 0.22), 0.6)
 	var dug := base_heights[_idx(ix, iz)] - heights[_idx(ix, iz)]
 	if dug > 0.02:
 		var dirt: Color = LAYERS[layer_index(dug)]["color"]
@@ -418,7 +435,8 @@ func _build_voids() -> void:
 # --- Hedefler ---
 func _place_targets() -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = WORLD_SEED + 77
+	# Eski kayıtlar sabit tohumu korur (bulunan id'ler geçerli kalsın); yeni oyunlar rastgele
+	rng.seed = WORLD_SEED + 77 if GameState.world_seed == 0 else GameState.world_seed
 	var bag := []
 	for k in [["civi", 12], ["teneke", 8], ["sikke", 12], ["gumus", 6], ["yuzuk", 5], ["kulce", 3], ["sandik", 4],
 			["muhur", 1], ["fibula", 1], ["muska", 1]]:
@@ -452,6 +470,36 @@ func _place_targets() -> void:
 		minerals.append({"id": 2000 + i, "type": "mineral", "name": "Mineralli toprak", "x": p.x, "z": p.y,
 			"depth": rng.randf_range(0.15, 0.35), "strength": rng.randf_range(0.45, 0.85),
 			"found": GameState.found_ids.has(2000 + i)})
+	# Faz 3: kurgusal uygarlık eserleri (ayrı tohum: eski kayıtların hedefleri değişmez)
+	var r2 := RandomNumberGenerator.new()
+	r2.seed = (WORLD_SEED if GameState.world_seed == 0 else GameState.world_seed) + 3301
+	for i in 24:
+		var pos := _free_spot(r2)
+		var td: Dictionary = TYPES["eser"]
+		targets.append({"id": 3000 + i, "type": "eser", "name": td["name"], "x": pos.x, "z": pos.y,
+			"depth": r2.randf_range(td["dmin"], td["dmax"]), "found": GameState.found_ids.has(3000 + i)})
+	# Efsanevi hazine: tapınak ya da köy çevresinde, harita alınınca işaretlenir
+	var lc: Vector2 = [TEMPLE, VILLAGE][r2.randi() % 2] + Vector2(r2.randf_range(-6, 6), r2.randf_range(-6, 6))
+	targets.append({"id": 997, "type": "efsane", "name": TYPES["efsane"]["name"], "x": lc.x, "z": lc.y,
+		"depth": 1.2, "found": GameState.found_ids.has(997)})
+	for t in targets:
+		if GameState.rival_taken.has(int(t["id"])):
+			t["found"] = true
+
+
+func _free_spot(rng: RandomNumberGenerator) -> Vector2:
+	var pos := Vector2.ZERO
+	for attempt in 80:
+		pos = Vector2(rng.randf_range(-46, 46), rng.randf_range(-46, 46))
+		var ok := pos.distance_to(SPAWN) > 4.0 and river_dist(pos.x, pos.y) > 6.0 \
+			and pos.distance_to(RUIN_CENTER) > 6.0 and pos.distance_to(CAVE) > 7.0 and pos.distance_to(lake_center) > lake_r + 2.0
+		for t in targets + minerals:
+			if pos.distance_to(Vector2(t["x"], t["z"])) < 3.0:
+				ok = false
+				break
+		if ok:
+			break
+	return pos
 
 
 func target_pos(t: Dictionary) -> Vector3:
@@ -503,6 +551,9 @@ func volume_value(p: Vector3) -> float:
 
 # --- Bitki örtüsü (bölgesel LOD + rüzgâr) ---
 func _clear_of_features(p: Vector2) -> bool:
+	if p.distance_to(VILLAGE) < 10.0 or p.distance_to(TEMPLE) < 8.0 or p.distance_to(lake_center) < lake_r + 1.5 \
+			or p.distance_to(DESERT) < DESERT_R - 2.0:
+		return false
 	return p.distance_to(RUIN_CENTER) > 11.0 and p.distance_to(SPAWN) > 4.0 and p.distance_to(CAVE) > 11.0 \
 		and p.distance_to(HUT) > 8.0 and river_dist(p.x, p.y) > 4.0
 
@@ -894,6 +945,182 @@ void fragment() {
 
 
 ## Mini harita için üstten görünüş görüntüsü (128x128)
+# --- Faz 3 biyomları: göl, çöl, terk edilmiş köy, antik tapınak ---
+## Doğal bir çukuru göl yapar (arazi değiştirilmez: eski kayıtların kazı haritası korunur)
+func _find_lake() -> void:
+	var best := 1e9
+	for iz in range(12, N - 12, 2):
+		for ix in range(12, N - 12, 2):
+			var x := float(ix - HALF)
+			var z := float(iz - HALF)
+			var p := Vector2(x, z)
+			if river_dist(x, z) < 14.0 or p.distance_to(SPAWN) < 14.0 or p.distance_to(RUIN_CENTER) < 16.0 \
+					or p.distance_to(CAVE) < 14.0 or p.distance_to(HUT) < 12.0 or p.distance_to(VILLAGE) < 16.0 \
+					or p.distance_to(TEMPLE) < 14.0 or p.distance_to(DESERT) < DESERT_R + 4.0 or absf(x) > 46 or absf(z) > 46:
+				continue
+			var h := base_heights[_idx(ix, iz)]
+			# çevresine göre en çukur nokta
+			var rim := 0.0
+			for a in 8:
+				var q := p + Vector2(cos(a * TAU / 8.0), sin(a * TAU / 8.0)) * 7.0
+				rim += base_height_at(q.x, q.y)
+			var score := h - rim / 8.0
+			if score < best:
+				best = score
+				lake_center = p
+	var hc := base_height_at(lake_center.x, lake_center.y)
+	lake_r = 3.0
+	for r in range(3, 9):
+		var mn := 1e9
+		for a in 12:
+			var q := lake_center + Vector2(cos(a * TAU / 12.0), sin(a * TAU / 12.0)) * r
+			mn = minf(mn, base_height_at(q.x, q.y))
+		if mn < hc + 0.9:
+			break
+		lake_r = r
+	lake_y = hc + 0.55
+
+
+func in_lake(x: float, z: float) -> bool:
+	return Vector2(x, z).distance_to(lake_center) < lake_r - 0.5
+
+
+func _build_biomes() -> void:
+	# Göl yüzeyi (nehirle aynı su materyali: yansıma + akış)
+	var lm := MeshInstance3D.new()
+	lm.name = "Lake"
+	var cm := CylinderMesh.new()
+	cm.top_radius = lake_r + 0.6
+	cm.bottom_radius = lake_r + 0.6
+	cm.height = 0.02
+	cm.radial_segments = 32
+	lm.mesh = cm
+	lm.material_override = water_mat
+	lm.position = Vector3(lake_center.x, lake_y, lake_center.y)
+	add_child(lm)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = WORLD_SEED + 909
+	# Çöl: kaktüsler ve kum taşları
+	var desert := Node3D.new()
+	desert.name = "Desert"
+	add_child(desert)
+	var cactus_m := mat(Color(0.25, 0.45, 0.2), 0.8)
+	var sand_rock := mat(Color(0.7, 0.55, 0.38), 0.95)
+	for i in 26:
+		var a := rng.randf() * TAU
+		var r := sqrt(rng.randf()) * (DESERT_R - 3.0)
+		var p := DESERT + Vector2(cos(a), sin(a)) * r
+		if absf(p.x) > 58 or absf(p.y) > 58:
+			continue
+		var y := base_height_at(p.x, p.y)
+		if i % 3 == 0:
+			add_box(desert, Vector3(p.x, y + 0.4, p.y), Vector3(1.4, 0.9, 1.1), sand_rock, true, rng.randf() * PI)
+			continue
+		var c := Node3D.new()
+		c.position = Vector3(p.x, y, p.y)
+		desert.add_child(c)
+		var h := rng.randf_range(1.6, 3.0)
+		var trunk := CapsuleMesh.new()
+		trunk.radius = 0.22
+		trunk.height = h
+		var tm := MeshInstance3D.new()
+		tm.mesh = trunk
+		tm.material_override = cactus_m
+		tm.position.y = h * 0.5
+		c.add_child(tm)
+		for side in [-1, 1]:
+			if rng.randf() < 0.7:
+				var arm := CapsuleMesh.new()
+				arm.radius = 0.15
+				arm.height = 0.9
+				var am := MeshInstance3D.new()
+				am.mesh = arm
+				am.material_override = cactus_m
+				am.position = Vector3(side * 0.42, h * 0.6, 0)
+				c.add_child(am)
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var sh := CylinderShape3D.new()
+		sh.radius = 0.3
+		sh.height = h
+		cs.shape = sh
+		cs.position.y = h * 0.5
+		body.add_child(cs)
+		c.add_child(body)
+	# Terk edilmiş köy: yıkık evler, çatısız duvarlar, kuyu
+	var village := Node3D.new()
+	village.name = "Village"
+	add_child(village)
+	var wall := stone_mat(Color(0.55, 0.5, 0.44))
+	var wood := mat(Color(0.32, 0.22, 0.13), 0.9)
+	var houses := [Vector2(-5, -4), Vector2(4, -5), Vector2(-4, 5), Vector2(5, 4)]
+	for hi in houses.size():
+		var hc: Vector2 = VILLAGE + houses[hi]
+		var y := base_height_at(hc.x, hc.y)
+		var house := Node3D.new()
+		house.position = Vector3(hc.x, y, hc.y)
+		house.rotation.y = rng.randf_range(-0.3, 0.3)
+		village.add_child(house)
+		var hw := rng.randf_range(1.6, 2.6)
+		add_box(house, Vector3(0, hw * 0.5, -2.0), Vector3(4.2, hw, 0.3), wall)
+		add_box(house, Vector3(-2.0, hw * 0.4, 0), Vector3(0.3, hw * 0.8, 4.0), wall)
+		add_box(house, Vector3(2.0, hw * 0.3, 0.6), Vector3(0.3, hw * 0.6, 2.8), wall)
+		add_box(house, Vector3(-1.0, hw * 0.25, 2.0), Vector3(2.0, hw * 0.5, 0.3), wall)
+		add_box(house, Vector3(0.5, hw + 0.05, -1.0), Vector3(3.6, 0.12, 0.2), wood, false, 0.3)
+		if hi == 0:
+			add_occluder(house, Vector3(0, hw * 0.5, -2.0), Vector3(4.0, hw, 0.3))
+	add_box(village, Vector3(VILLAGE.x, base_height_at(VILLAGE.x, VILLAGE.y) + 0.4, VILLAGE.y), Vector3(1.6, 0.8, 1.6), wall)
+	var sign_l := Label3D.new()
+	sign_l.text = "Terk Edilmiş Köy"
+	sign_l.font_size = 48
+	sign_l.pixel_size = 0.006
+	sign_l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sign_l.outline_size = 8
+	sign_l.position = Vector3(VILLAGE.x, base_height_at(VILLAGE.x, VILLAGE.y) + 2.6, VILLAGE.y)
+	sign_l.visibility_range_end = 30.0
+	village.add_child(sign_l)
+	# Antik tapınak: basamaklı kaide, sütunlar, alınlık
+	var temple := Node3D.new()
+	temple.name = "Temple"
+	var ty := base_height_at(TEMPLE.x, TEMPLE.y)
+	temple.position = Vector3(TEMPLE.x, ty, TEMPLE.y)
+	add_child(temple)
+	var marble := stone_mat(Color(0.78, 0.75, 0.68))
+	for i in 3:
+		add_box(temple, Vector3(0, 0.15 + i * 0.3, 0), Vector3(9.0 - i * 0.8, 0.3, 7.0 - i * 0.8), marble)
+	for i in 5:
+		for side in [-1, 1]:
+			var col_h := 3.4 if (i + (1 if side > 0 else 0)) % 3 != 0 else rng.randf_range(1.0, 2.0)   # bazıları yıkık
+			var col := MeshInstance3D.new()
+			var cy := CylinderMesh.new()
+			cy.top_radius = 0.28
+			cy.bottom_radius = 0.33
+			cy.height = col_h
+			cy.radial_segments = 10
+			col.mesh = cy
+			col.material_override = marble
+			col.position = Vector3(-3.2 + i * 1.6, 0.9 + col_h * 0.5, side * 2.3)
+			temple.add_child(col)
+			var body := StaticBody3D.new()
+			var cs := CollisionShape3D.new()
+			var sh := CylinderShape3D.new()
+			sh.radius = 0.33
+			sh.height = col_h
+			cs.shape = sh
+			body.add_child(cs)
+			col.add_child(body)
+	add_box(temple, Vector3(-1.6, 4.5, 0), Vector3(5.2, 0.45, 5.4), marble, false)
+	var tl := Label3D.new()
+	tl.text = "Antik Tapınak"
+	tl.font_size = 48
+	tl.pixel_size = 0.006
+	tl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tl.outline_size = 8
+	tl.position = Vector3(0, 5.6, 0)
+	tl.visibility_range_end = 35.0
+	temple.add_child(tl)
+
+
 func _build_map_image() -> void:
 	map_image = Image.create(N, N, false, Image.FORMAT_RGB8)
 	for iz in N:
@@ -908,6 +1135,12 @@ func _build_map_image() -> void:
 				c = Color(0.55, 0.5, 0.42)
 			if Vector2(x, z).distance_to(CAVE + Vector2(-4, 0)) < 4.0:
 				c = Color(0.3, 0.3, 0.32)
+			if Vector2(x, z).distance_to(DESERT) < DESERT_R:
+				c = c.lerp(Color(0.8, 0.68, 0.45), 0.7)
+			if Vector2(x, z).distance_to(lake_center) < lake_r:
+				c = Color(0.15, 0.38, 0.6)
+			if Vector2(x, z).distance_to(VILLAGE) < 7.0 or Vector2(x, z).distance_to(TEMPLE) < 5.0:
+				c = Color(0.6, 0.52, 0.4)
 			map_image.set_pixel(ix, iz, c)
 
 

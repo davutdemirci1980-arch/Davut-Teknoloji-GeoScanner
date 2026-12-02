@@ -36,6 +36,13 @@ var dirt_pool: Array = []
 var spark_pool: Array = []
 var _pool_i := 0
 var _tester: AutoTest
+var npcs: Npcs
+var vehicles: Vehicles
+var reverb: AudioEffectReverb
+var _fog_t := 0.0
+var _region_t := 0
+var _in_flood := false
+var rng := RandomNumberGenerator.new()
 
 const TREASURE := [["Antik Altın Sikke", 250], ["Mücevherli Kolye", 900], ["Altın Kadeh", 1200],
 	["Gümüş Bilezik", 320], ["Yakut Taşlı Yüzük", 650], ["Altın Külçe", 700], ["Zümrüt Broş", 800]]
@@ -70,16 +77,36 @@ func _ready() -> void:
 	ui.main = self
 	add_child(ui)
 	ui.minimap.setup(world, player)
+	ui.minimap.main = self
 	ui.compass.player = player
 	for t in world.targets:
 		if t["found"]:
 			ui.minimap.holes.append(Vector2(t["x"], t["z"]))
 	_setup_audio()
 	_setup_pools()
+	rng.randomize()
+	npcs = Npcs.new()
+	npcs.name = "Npcs"
+	add_child(npcs)
+	npcs.setup(self)
+	vehicles = Vehicles.new()
+	vehicles.name = "Vehicles"
+	add_child(vehicles)
+	vehicles.setup(self)
+	reverb = AudioEffectReverb.new()
+	reverb.room_size = 0.85
+	reverb.damping = 0.35
+	reverb.wet = 0.45
+	reverb.dry = 0.8
+	GameState.reveal(player.global_position.x, player.global_position.z, 12.0)
+	player.refresh_light()
 	for a in OS.get_cmdline_user_args():
 		if a == "--autotest":
 			_tester = AutoTest.new()
 			_tester.run.call_deferred(self)
+		elif a.begins_with("--shots3="):
+			_tester = AutoTest.new()
+			_tester.shots3.call_deferred(self, a.substr(9))
 		elif a.begins_with("--shots="):
 			_tester = AutoTest.new()
 			_tester.shots.call_deferred(self, a.substr(8))
@@ -235,13 +262,18 @@ func classify(t: Dictionary, s: float) -> Dictionary:
 	var disc: float = d["disc"]
 	var vdi := 0.0
 	var guess := ""
+	# Kalibrasyon bozuldukça VDI sabit bir kaymayla okunur
+	var cal_off := (1.0 - GameState.calibration) * 30.0
+	if GameState.is_pi():
+		var dd: float = t["depth"] * (1.0 + sin(t["id"] * 1.3) * 0.12)
+		return {"vdi": 0, "guess": "PI: metal var (ayrım yok)" if t["type"] != "mineral" else "PI: zayıf zemin sinyali", "depth": dd}
 	if t["type"] == "mineral":
 		vdi = 8.0 + sin(_time * 9.0 + t["id"]) * 22.0 * (1.2 - disc)
 		guess = "Kararsız sinyal: mineral olabilir" if disc > 0.6 else _metal_guess(vdi)
 	else:
 		var td: Dictionary = World.TYPES[t["type"]]
 		var jitter := (1.0 - disc) * 22.0 * (1.0 - s * 0.5)
-		vdi = td["vdi"] + sin(_time * 3.0 + t["id"] * 1.7) * jitter
+		vdi = td["vdi"] + sin(_time * 3.0 + t["id"] * 1.7) * jitter + cal_off
 		guess = _metal_guess(vdi)
 		if disc >= 0.9 and s > 0.6:
 			guess = "%s (yüksek güven)" % World.METAL_NAMES[td["metal"]]
@@ -265,12 +297,21 @@ func _process(delta: float) -> void:
 	vib_cd -= delta
 	var s := 0.0
 	cur_target = null
-	if detector_on and not in_cave and scanning == null:
+	if detector_on and not in_cave and scanning == null and not player.driving and GameState.battery > 0.0:
 		var d := GameState.det()
 		var r := world.signal_at(coil_pos(), GameState.detector_range(), d["mineral_rej"])
 		s = r["s"]
 		cur_target = r["t"]
+		# Demir eleme filtresi (notch): demir hedeflerin sinyali bastırılır
+		if GameState.iron_filter and cur_target != null and cur_target["type"] != "mineral" \
+				and World.TYPES[cur_target["type"]]["metal"] == "demir" and cur_target["type"] != "oda":
+			s *= 0.15
+		# Yüksek hassasiyet + bozuk kalibrasyon: zemin gürültüsü
+		var noise_amp := maxf(0.0, GameState.sensitivity - 1.0) * 0.08 + (1.0 - GameState.calibration) * 0.12
+		s = clampf(s + absf(sin(_time * 7.3) * sin(_time * 2.1)) * noise_amp, 0.0, 1.0)
 		GameState.durability["detector"] = maxf(0.0, GameState.durability["detector"] - delta * 0.01)
+		GameState.drain_battery(delta, 0.09 if GameState.is_pi() else 0.05)
+		GameState.drift_calibration(delta)
 	cur_signal = lerpf(cur_signal, s, clampf(delta * 14.0, 0.0, 1.0))
 	if cur_target != null:
 		cur_vdi = classify(cur_target, cur_signal)["vdi"]
@@ -292,6 +333,23 @@ func _process(delta: float) -> void:
 	# Gradyometre taraması
 	if scanning != null and player.path.is_empty():
 		_finish_scan()
+	# Keşif sisi
+	_fog_t += delta
+	if _fog_t > 0.4 and not in_cave:
+		_fog_t = 0.0
+		GameState.reveal(player.global_position.x, player.global_position.z, 10.0 + GameState.skills["kasif"] * 1.5)
+		_region_t += 1
+		if _region_t >= 10:
+			_region_t = 0
+			GameState.check_regions()
+	# Su basmış oda: yavaş hareket
+	if in_cave:
+		var fl := underground.in_flood(player.global_position)
+		if fl != _in_flood:
+			_in_flood = fl
+			player.speed_mul = 0.5 if fl else 1.0
+			if fl:
+				ui.toast("Bel hizasında su... Yavaş ilerliyorsun.")
 	if not in_cave and player.global_position.y < -20.0:
 		player.global_position = Vector3(World.SPAWN.x, world.height_at(World.SPAWN.x, World.SPAWN.y) + 1.0, World.SPAWN.y)
 		player.velocity = Vector3.ZERO
@@ -324,6 +382,9 @@ func do_dig() -> void:
 		return
 	if player.swinging or scanning != null:
 		return
+	if player.driving:
+		ui.toast("ATV sürerken kazı yapılamaz. Önce in.")
+		return
 	var tool: String = GameState.tool
 	if GameState.durability[tool] <= 0.0:
 		ui.toast("%s kırık! Mağazadan onar." % ("Kazma" if tool == "pickaxe" else "Kürek"))
@@ -334,7 +395,7 @@ func do_dig() -> void:
 	if layer == 2 and tool == "shovel":
 		ui.toast("Ana kayaya ulaştın. Kürek işlemiyor, kazmaya geç!")
 		return
-	var cost := 4.0 if tool == "pickaxe" else 3.0
+	var cost := (4.0 if tool == "pickaxe" else 3.0) * GameState.dig_energy_mul()
 	if not GameState.use_energy(cost):
 		ui.toast("Enerjin bitti! Dinlen ya da enerji içeceği al.")
 		return
@@ -362,6 +423,8 @@ func _dig_hit(p: Vector3, step: float, tool: String, layer: int) -> void:
 	GameState.wear(tool, 0.35)
 	GameState.stats["dig"] += 1
 	GameState.progress("dig")
+	if int(GameState.stats["dig"]) % 50 == 0:
+		GameState.check_achievements()
 	GameState.add_xp(1)
 	player.shake = 0.6
 	_emit(dirt_pool, p + Vector3(0, 0.2, 0), World.LAYERS[layer]["color"])
@@ -376,6 +439,13 @@ func _dig_hit(p: Vector3, step: float, tool: String, layer: int) -> void:
 func _on_found(t: Dictionary) -> void:
 	t["found"] = true
 	GameState.found_ids.append(int(t["id"]))
+	npcs.on_player_found(t)
+	if GameState.side_quest.get("id", -1) == int(t["id"]):
+		var sq: Dictionary = GameState.side_quest
+		GameState.side_quest = {}
+		GameState.add_money(int(sq["money"]))
+		GameState.add_xp(int(sq["xp"]))
+		ui.toast("Yan görev tamamlandı! +%d Akçe" % sq["money"], 4.0)
 	ui.minimap.holes.append(Vector2(t["x"], t["z"]))
 	var pos := Vector3(t["x"], world.height_at(t["x"], t["z"]) + 0.1, t["z"])
 	GameState.progress("find_any")
@@ -391,6 +461,16 @@ func _on_found(t: Dictionary) -> void:
 			GameState.complete_special("chamber")
 			GameState.add_xp(150)
 			ui.toast("Toprak çöktü, taş bir kapak göründü! Altında gizli bir oda var...", 5.0)
+		"eser":
+			var it := Catalog.roll(rng, GameState.skills["kasif"] * 0.05)
+			_award_catalog(it, pos)
+			GameState.add_xp(20 + int(it["value"]) / 10)
+			GameState.progress("find_valuable")
+		"efsane":
+			var it := Catalog.make(rng.randi() % Catalog.CULTURES.size(), 7, 3)
+			_award_catalog(it, pos)
+			GameState.add_xp(800)
+			ui.toast("EFSANEVİ HAZİNE! Kayıp Vadi'nin en büyük sırrı...", 6.0)
 		"sandik", "magara":
 			var chest := Underground.make_chest(world, world, pos - Vector3(0, 0.1, 0), 2000 + int(t["id"]), false)
 			var extra: Array = [["Pişmiş Toprak Kandil", 600]] if t["type"] == "magara" else []
@@ -416,6 +496,16 @@ func _on_found(t: Dictionary) -> void:
 	GameState.save_game()
 
 
+## Katalog eşyası ödülü: envanter + nadirliğe göre sinematik keşif
+func _award_catalog(it: Dictionary, pos: Vector3) -> void:
+	GameState.add_item(it["name"], int(it["value"]), "eser", int(it["rarity"]))
+	_play("find", true)
+	_emit(spark_pool, pos)
+	ui.toast("Buldun: %s  [%s]  (%d Akçe)" % [it["name"], Catalog.RARITY[it["rarity"]], it["value"]], 4.0)
+	if int(it["rarity"]) >= 2:
+		ui.cinematic(it)
+
+
 func _open_chest(c: Dictionary, n_items: int, underground_chest: bool, extra: Array = []) -> void:
 	if c["opened"]:
 		return
@@ -431,12 +521,22 @@ func _open_chest(c: Dictionary, n_items: int, underground_chest: bool, extra: Ar
 	var names := []
 	var total := 0
 	var items: Array = extra.duplicate()
+	var best := {}
 	for i in n_items:
-		items.append(TREASURE[randi() % TREASURE.size()])
+		if i % 2 == 0:
+			items.append(TREASURE[randi() % TREASURE.size()])
+		else:
+			# Sandıklardan kurgusal uygarlık eserleri de çıkar (yeraltı sandıkları daha şanslı)
+			var it := Catalog.roll(rng, 0.3 if underground_chest else 0.1, 1 if underground_chest else 0)
+			items.append([it["name"], it["value"], it["rarity"]])
+			if best.is_empty() or int(it["rarity"]) > int(best["rarity"]):
+				best = it
 	for it in items:
-		GameState.add_item(it[0], it[1])
+		GameState.add_item(it[0], it[1], "", int(it[2]) if it.size() > 2 else -1)
 		names.append(it[0])
 		total += it[1]
+	if not best.is_empty() and int(best["rarity"]) >= 2:
+		ui.cinematic(best)
 	GameState.progress("find_valuable", items.size())
 	ui.toast("Sandıktan çıkanlar: %s\nToplam değer: %d Akçe" % [", ".join(names), total], 6.0)
 	GameState.save_game()
@@ -534,6 +634,7 @@ func _finish_scan() -> void:
 	GameState.stats["scan"] += 1
 	GameState.progress("scan")
 	GameState.add_xp(25)
+	GameState.check_achievements()
 	play_chime()
 	player.hero.celebrate()
 	ui.toast("Kâşif Kemal taramayı tamamladı!", 2.0)
@@ -565,15 +666,37 @@ func _update_interact() -> void:
 					break
 		if interact_kind == "" and pp.distance_to(underground.exit_pos) < 2.5:
 			interact_kind = "exit"
-	elif GameState.chamber_open and world.entrance_node != null:
-		var e := world.entrance_pos()
-		if Vector2(pp.x - e.x, pp.z - e.z).length() < 3.2:
-			interact_kind = "enter"
+		if interact_kind == "" and not GameState.rubble_cleared and pp.distance_to(underground.rubble_pos) < 2.4:
+			interact_kind = "rubble"
+	else:
+		if GameState.chamber_open and world.entrance_node != null:
+			var e := world.entrance_pos()
+			if Vector2(pp.x - e.x, pp.z - e.z).length() < 3.2:
+				interact_kind = "enter"
+		if interact_kind == "" and player.driving:
+			interact_kind = "atv_off"
+		if interact_kind == "" and vehicles.atv_near(pp):
+			interact_kind = "atv_on"
+		if interact_kind == "":
+			var n = npcs.nearest(pp)
+			if n != null:
+				interact_kind = "npc"
+				interact_obj = n
+		if interact_kind == "" and vehicles.near_camp(pp):
+			interact_kind = "camp"
+		if interact_kind == "" and vehicles.near_hq(pp):
+			interact_kind = "hq"
 	match interact_kind:
 		"chest": ui.set_interact("Sandığı Aç")
 		"pedestal": ui.set_interact("Sembolü Çevir (%s)" % Underground.SYMBOLS[GameState.puzzle_state[interact_obj]])
 		"exit": ui.set_interact("Yüzeye Çık")
 		"enter": ui.set_interact("Odaya İn")
+		"rubble": ui.set_interact("Enkazı Kaz (%d/%d)" % [GameState.rubble_hits, Underground.RUBBLE_HITS])
+		"atv_on": ui.set_interact("ATV'ye Bin")
+		"atv_off": ui.set_interact("ATV'den İn")
+		"npc": ui.set_interact("Konuş: %s" % interact_obj["name"])
+		"camp": ui.set_interact("Kamp (Uyu / Şarj)")
+		"hq": ui.set_interact("Kâşif Merkezi")
 		_: ui.set_interact("")
 
 
@@ -593,10 +716,44 @@ func do_interact() -> void:
 				GameState.save_game()
 		"exit": _set_cave(false)
 		"enter": _set_cave(true)
+		"rubble":
+			if GameState.tool != "pickaxe":
+				ui.toast("Enkaz için kazmaya geç (alet düğmesi).")
+				return
+			if not GameState.use_energy(5.0 * GameState.dig_energy_mul()):
+				ui.toast("Enerjin bitti!")
+				return
+			player.swing("pickaxe", func():
+				_play("pick")
+				player.shake = 0.8
+				_emit(dirt_pool, underground.rubble_pos, Color(0.4, 0.36, 0.3))
+				GameState.wear("pickaxe", 0.5)
+				if underground.hit_rubble():
+					_play("creak")
+					ui.toast("Enkaz çöktü! Geçit açıldı... İleride su sesi var.", 4.0)
+					GameState.add_xp(80)
+					GameState.save_game())
+		"atv_on", "atv_off": vehicles.toggle_drive()
+		"npc": ui.open_dialog(interact_obj)
+		"camp": ui.open_camp()
+		"hq": ui.open_hq()
 
 
 func _set_cave(v: bool) -> void:
 	in_cave = v
+	if v and player.driving:
+		vehicles.toggle_drive()
+	if v and vehicles.flying:
+		vehicles.stop_drone()
+	# Yeraltı yankısı
+	if v and AudioServer.get_bus_effect_count(0) == 0:
+		AudioServer.add_bus_effect(0, reverb)
+	elif not v:
+		for i in range(AudioServer.get_bus_effect_count(0) - 1, -1, -1):
+			if AudioServer.get_bus_effect(0, i) == reverb:
+				AudioServer.remove_bus_effect(0, i)
+		_in_flood = false
+		player.speed_mul = 1.0
 	player.set_underground(v)
 	player.velocity = Vector3.ZERO
 	atmo.set_cave(v)
@@ -616,5 +773,9 @@ func _set_cave(v: bool) -> void:
 func to_menu() -> void:
 	if in_cave:
 		_set_cave(false)
+	if vehicles.flying:
+		vehicles.stop_drone()
+	if player.driving:
+		vehicles.toggle_drive()
 	GameState.save_game()
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")

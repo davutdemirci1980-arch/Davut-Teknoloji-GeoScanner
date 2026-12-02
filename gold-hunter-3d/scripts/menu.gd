@@ -132,7 +132,7 @@ func _build_ui() -> void:
 		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(float(GameState.settings["volume"]), 0.001))))
 	sv.add_child(sl)
 	var ver := Label.new()
-	ver.text = "Sürüm 0.2.0 · Çevrimdışı · Otomatik kayıt"
+	ver.text = "Sürüm 0.3.0 · Çevrimdışı · Otomatik kayıt"
 	ver.add_theme_font_size_override("font_size", 14)
 	ver.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
 	ver.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)

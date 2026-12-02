@@ -29,6 +29,10 @@ var shake := 0.0
 var sens := 1.0
 var walked := 0.0
 var swinging := false
+var speed_mul := 1.0
+var torch_light: OmniLight3D
+var torch_mesh: Node3D
+var driving := false
 var _bob := 0.0
 var _sway := 0.0
 var _sweep_amp := 0.18
@@ -67,6 +71,25 @@ func _ready() -> void:
 	flashlight.position = Vector3(0.2, -0.1, 0)
 	flashlight.visible = false
 	cam.add_child(flashlight)
+	# Meşale: sıcak, titrek, geniş ışık
+	torch_mesh = Node3D.new()
+	torch_mesh.position = Vector3(-0.5, -0.5, -0.85)
+	torch_mesh.visible = false
+	cam.add_child(torch_mesh)
+	_part(torch_mesh, _cyl(0.025, 0.5), World.mat(Color(0.3, 0.2, 0.1)), Vector3(0, -0.1, 0))
+	var fl := StandardMaterial3D.new()
+	fl.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fl.albedo_color = Color(1.0, 0.6, 0.15)
+	var flame := SphereMesh.new()
+	flame.radius = 0.035
+	flame.height = 0.09
+	_part(torch_mesh, flame, fl, Vector3(0, 0.2, 0))
+	torch_light = OmniLight3D.new()
+	torch_light.light_color = Color(1.0, 0.65, 0.3)
+	torch_light.light_energy = 2.0
+	torch_light.omni_range = 11.0
+	torch_light.position = Vector3(0, 0.3, 0)
+	torch_mesh.add_child(torch_light)
 	_build_detector()
 	_build_tools()
 	hero = Hero.new()
@@ -186,7 +209,15 @@ func set_night(v: bool) -> void:
 	_update_light()
 
 func _update_light() -> void:
-	flashlight.visible = underground or night
+	var need := underground or night
+	var mode: String = GameState.light_mode
+	if mode == "torch" and not GameState.has_eq("torch"):
+		mode = "flashlight"
+	flashlight.visible = need and mode == "flashlight"
+	torch_mesh.visible = need and mode == "torch"
+
+func refresh_light() -> void:
+	_update_light()
 
 
 ## Kazı animasyonu: alet kalkar, iner; çarpma anında on_hit çağrılır.
@@ -261,7 +292,7 @@ func _physics_process(delta: float) -> void:
 	rotation.y = yaw
 	var dir := transform.basis * Vector3(inp.x, 0, inp.y)
 	dir.y = 0
-	var spd := SPEED * (1.35 if inp.length() > 0.95 else 1.0)
+	var spd: float = SPEED * (1.35 if inp.length() > 0.95 else 1.0) * speed_mul * (1.0 + GameState.skills["kasif"] * 0.04)
 	velocity.x = dir.x * spd
 	velocity.z = dir.z * spd
 	if not path.is_empty():
@@ -272,14 +303,21 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 6.0
 	jump_req = false
 	var before := global_position
-	move_and_slide()
+	if not path.is_empty() and GameState.world != null and not underground:
+		# Tarama yürüyüşü: çarpışma çözümü yapılmaz, arazi yüksekliği izlenir (kaya/ağaç üstünde takılmaz)
+		global_position.y = GameState.world.height_at(global_position.x, global_position.z)
+		velocity.y = 0.0
+	else:
+		move_and_slide()
 	var moved := Vector2(global_position.x - before.x, global_position.z - before.z).length()
 	if moved < 1.0:
 		walked += moved
 	if not underground:
 		global_position.x = clampf(global_position.x, -60, 60)
 		global_position.z = clampf(global_position.z, -60, 60)
-	var speed_n := Vector2(velocity.x, velocity.z).length() / SPEED
+	if torch_light.visible:
+		torch_light.light_energy = 1.8 + sin(_sway * 13.0) * 0.15 + sin(_sway * 29.0) * 0.1
+	var speed_n := minf(1.4, Vector2(velocity.x, velocity.z).length() / SPEED) * (0.25 if driving else 1.0)
 	var moving := speed_n > 0.1 and is_on_floor()
 	_bob += delta * (9.0 * speed_n if moving else 0.0)
 	_sway += delta * (1.0 + speed_n * 0.6)

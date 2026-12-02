@@ -54,6 +54,32 @@ var quest_panel: PanelContainer
 var quest_list: VBoxContainer
 var settings_modal: PanelContainer
 var help_panel: PanelContainer
+# Faz 3
+var hud_screen: DeviceScreen
+var bat_lbl: Label
+var dev_panel: PanelContainer
+var dev_body: VBoxContainer
+var dev_screen: DeviceScreen
+var dialog_panel: PanelContainer
+var dialog_body: VBoxContainer
+var camp_panel: PanelContainer
+var camp_body: VBoxContainer
+var hq_panel: PanelContainer
+var hq_list: VBoxContainer
+var hq_tab := "museum"
+var inspect_panel: PanelContainer
+var inspect_view: ItemViewer
+var inspect_lbl: Label
+var cine_layer: Control
+var cine_view: ItemViewer
+var cine_lbl: Label
+var nv_rect: ColorRect
+var drone_btn: Button
+var light_btn: Button
+var calibrating := false
+var career_tab := "quests"
+var _an4d_t := 0.0
+var an4d := false
 
 
 func _ready() -> void:
@@ -91,6 +117,7 @@ func _ready() -> void:
 	settings_modal.get_node("V").add_child(sp)
 	_btn(settings_modal.get_node("V"), "Kaydet ve Ana Menüye Dön", func(): main.to_menu(), Vector2(0, 56))
 	_build_help()
+	_build_phase3()
 	GameState.money_changed.connect(_refresh_stats)
 	GameState.stats_changed.connect(_refresh_stats)
 	GameState.message.connect(func(t): toast(t, 4.0))
@@ -246,6 +273,12 @@ func _build_detector_panel() -> void:
 	depth_lbl = Label.new()
 	depth_lbl.add_theme_font_size_override("font_size", 16)
 	dv.add_child(depth_lbl)
+	bat_lbl = Label.new()
+	bat_lbl.add_theme_font_size_override("font_size", 14)
+	dv.add_child(bat_lbl)
+	hud_screen = DeviceScreen.new()
+	hud_screen.custom_minimum_size = Vector2(290, 58)
+	dv.add_child(hud_screen)
 	dur_lbl = Label.new()
 	dur_lbl.add_theme_font_size_override("font_size", 13)
 	dur_lbl.add_theme_color_override("font_color", Color(0.75, 0.75, 0.75))
@@ -277,6 +310,12 @@ func _build_actions() -> void:
 	_btn(scan_row2, "Analiz", func(): open_analysis(), Vector2(70, 54))
 	det_btn = _btn(scan_row2, "Dedektör", func(): main.toggle_detector(), Vector2(92, 54))
 	_btn(scan_row2, "Zıpla", func(): main.player.jump_req = true, Vector2(60, 54))
+	var row3 := HBoxContainer.new()
+	row3.add_theme_constant_override("separation", 8)
+	box.add_child(row3)
+	_btn(row3, "Cihaz", func(): open_device(), Vector2(76, 54))
+	light_btn = _btn(row3, "Işık", func(): cycle_light(), Vector2(70, 54))
+	drone_btn = _btn(row3, "Drone", func(): toast(main.vehicles.start_drone(), 4.0), Vector2(76, 54))
 
 
 func _btn(parent: Control, text: String, cb: Callable, min_size := Vector2(0, 52)) -> Button:
@@ -348,7 +387,7 @@ func _toggle(p: PanelContainer) -> void:
 
 func _build_help() -> void:
 	help_panel = _modal("Nasıl Oynanır?")
-	var l := _label(help_panel.get_node("V"), """Bu oyun tamamen kurgusal bir define avcılığı simülasyonudur.
+	var l := _label(_scroll_list(help_panel), """Bu oyun tamamen kurgusal bir define avcılığı simülasyonudur.
 
 • Sol alt: joystick (tam itince koşar). Ekranın sağını sürükleyerek bak.
 • Dedektör: metale yaklaştıkça bip hızlanır, ton metal türüne göre değişir, telefon titrer. Ayrım gücü cihaza bağlıdır; mineralli toprak sahte sinyal verebilir.
@@ -357,6 +396,10 @@ func _build_help() -> void:
 • Satış merkezinde bulduklarını sat (seviye arttıkça daha iyi fiyat), mağazadan cihaz al, aletleri onar.
 • Günlük ve özel görevler XP ve Akçe kazandırır.
 • Terk edilmiş yapının altında, mağarada ve akarsu çevresinde sırlar var...
+• Faz 3: Cihaz düğmesi → hassasiyet, demir eleme, kalibrasyon, batarya ve yer radarı (GPR). Yeni cihazlar: PulseMax PI.
+• NPC'lerle konuş: Tüccar Selim (ipucu/efsanevi harita, batarya), Profesör Ayla (hikâye ve yan görevler). Rakipler hedefleri senden önce çıkarabilir!
+• Mağazadan ATV, drone, çadır, jeneratör, meşale, gece görüşü, analiz bilgisayarı ve Kâşif Merkezi (müze + açık artırma) al.
+• Haritanın keşfedilmemiş yerleri karanlıktır; yürüyerek ya da drone ile aç, bölge ödüllerini topla.
 • Oyun her 20 saniyede ve önemli olaylarda otomatik kaydedilir.""", 18)
 	l.custom_minimum_size = Vector2(720, 0)
 
@@ -473,6 +516,14 @@ func _build_analysis_panel() -> void:
 		_btn(modes, m[1], func():
 			an_view.set_mode(mv)
 			_an_refresh(), Vector2(112, 50))
+	var b4 := _btn(modes, "4D", func():
+		if not GameState.has_eq("laptop"):
+			toast("4D animasyon için Taşınabilir Analiz Bilgisayarı gerekir (Mağaza).")
+			return
+		an4d = not an4d
+		if an4d and an_view.mode == "surface":
+			an_view.set_mode("2d"), Vector2(60, 50))
+	b4.tooltip_text = "Derinlik katmanlarını zaman içinde oynatır"
 	_btn(modes, "+", func(): an_view.zoom(0.85), Vector2(48, 50))
 	_btn(modes, "−", func(): an_view.zoom(1.18), Vector2(48, 50))
 	var right := VBoxContainer.new()
@@ -527,7 +578,7 @@ func _an_refresh() -> void:
 	else:
 		dtxt = "Gösterilen derinlik: 0–%.1f m" % ((Gradiometer.LAYERS if v.depth == 0 else v.depth) * 0.5)
 	var mname: String = {"2d": "2D Grid", "surface": "3D Yüzey", "voxel": "Voksel"}[v.mode]
-	an_state.text = "Mod: %s\n%s%s\nKırmızı/sarı = metal, mavi = boşluk" % [mname, dtxt,
+	an_state.text = "Mod: %s%s\n%s%s\nKırmızı/sarı = metal, mavi = boşluk" % [mname, "  ▶ 4D" if an4d else "", dtxt,
 		("\nDikey kesit: çizgi %d" % (v.slice_idx + 1)) if v.slice_on else ""]
 
 
@@ -556,7 +607,7 @@ func _refresh_stats() -> void:
 	var d: Dictionary = GameState.durability
 	dur_lbl.text = "Dayanıklılık  Dedektör %%%d · Kürek %%%d%s" % [int(d["detector"]), int(d["shovel"]),
 		(" · Kazma %%%d" % int(d["pickaxe"])) if GameState.has_pickaxe else ""]
-	dev_lbl.text = GameState.det()["name"]
+	dev_lbl.text = "%s  [%s]%s" % [GameState.det()["name"], GameState.det()["tech"], ("  · " + GameState.title) if GameState.title != "" else ""]
 
 
 func toast(text: String, dur := 3.0) -> void:
@@ -565,19 +616,32 @@ func toast(text: String, dur := 3.0) -> void:
 
 
 func any_modal_open() -> bool:
-	for p in [grad_panel, an_panel, inv_panel, shop_panel, quest_panel, settings_modal, help_panel]:
+	for p in _modals():
 		if p.visible:
 			return true
 	return false
 
 
+func _modals() -> Array:
+	return [grad_panel, an_panel, inv_panel, shop_panel, quest_panel, settings_modal, help_panel,
+		dev_panel, dialog_panel, camp_panel, hq_panel, inspect_panel]
+
+
 func close_all() -> void:
-	for p in [grad_panel, an_panel, inv_panel, shop_panel, quest_panel, settings_modal, help_panel]:
+	for p in _modals():
 		p.visible = false
+	an4d = false
 
 
 func update_detector(s: float, t, on: bool, hole: float, underground: bool) -> void:
 	signal_bar.value = s * 100.0
+	hud_screen.main = main
+	bat_lbl.text = "Batarya %%%d · Kalibrasyon %%%d%s" % [int(GameState.battery), int(GameState.calibration * 100),
+		"  ⚠ ŞARJ ET" if GameState.battery < 15.0 else ("  ⚠ KALİBRE ET" if GameState.calibration < 0.8 else "")]
+	bat_lbl.add_theme_color_override("font_color", Color(1, 0.4, 0.3) if GameState.battery < 15.0 or GameState.calibration < 0.8 else Color(0.75, 0.95, 0.75))
+	drone_btn.visible = GameState.has_eq("drone") and not underground
+	light_btn.visible = underground or main.atmo.is_night()
+	nv_rect.visible = GameState.light_mode == "nightvision" and GameState.has_eq("nightvision") and (underground or main.atmo.is_night())
 	var fill: StyleBoxFlat = signal_bar.get_theme_stylebox("fill")
 	fill.bg_color = Color(0.2, 0.8, 0.3).lerp(Color(1.0, 0.2, 0.1), s)
 	dig_btn.visible = not underground
@@ -589,8 +653,11 @@ func update_detector(s: float, t, on: bool, hole: float, underground: bool) -> v
 		info_lbl.text = "Meşalelerin ışığını takip et."
 		depth_lbl.text = ""
 		return
-	if not on:
-		vdi_lbl.text = "Dedektör kapalı"
+	if on and GameState.battery <= 0.0:
+		vdi_lbl.text = "Batarya bitti!"
+		info_lbl.text = "Tüccardan batarya al ya da kampta şarj et."
+	elif not on:
+		vdi_lbl.text = "Dedektör kapalı" if not main.player.driving else "ATV sürülüyor"
 		info_lbl.text = ""
 	elif t == null or s < 0.08:
 		vdi_lbl.text = "VDI: --"
@@ -614,6 +681,13 @@ func _process(delta: float) -> void:
 		msg_timer -= delta
 		if msg_timer <= 0.0:
 			msg_lbl.text = ""
+	if an4d and an_panel.visible and an_view.scan != null:
+		_an4d_t += delta
+		if _an4d_t > 0.7:
+			_an4d_t = 0.0
+			an_view.depth = 1 + (an_view.depth % Gradiometer.LAYERS)
+			an_view.rebuild()
+			_an_refresh()
 	var vs := get_viewport().get_visible_rect().size
 	joystick.set_rest(Vector2(150, vs.y - 150))
 	if main and main.player:
@@ -660,7 +734,7 @@ func open_inventory() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 8)
 	inv_list.add_child(tabs)
-	for tb in [["items", "Eşyalar"], ["collection", "Koleksiyon (%d/%d)" % [GameState.collection.size(), GameState.COLLECTIBLES.size()]]]:
+	for tb in [["items", "Eşyalar"], ["collection", "Koleksiyon (%d)" % GameState.collection.size()]]:
 		var tv: String = tb[0]
 		var b := _btn(tabs, tb[1], func():
 			inv_tab = tv
@@ -668,6 +742,17 @@ func open_inventory() -> void:
 		b.toggle_mode = true
 		b.button_pressed = inv_tab == tv
 	if inv_tab == "collection":
+		_label(inv_list, "Uygarlık setleri (8 tür → %d Akçe, 32 eşyanın tamamı → %d Akçe)" % [Catalog.SET_SMALL["money"], Catalog.SET_FULL["money"]], 18, Color(1, 0.85, 0.4))
+		for ci in Catalog.CULTURES.size():
+			var pr := Catalog.culture_progress(GameState.collection, ci)
+			_label(inv_list, "%s: %d/8 tür · %d/32 eşya%s" % [Catalog.CULTURES[ci], pr["objects"], pr["total"],
+				"  ✔ set ödülü" if GameState.set_rewards.has("%d:small" % ci) else ""], 17)
+		var cat_n := 0
+		for x in GameState.collection:
+			if not Catalog.find(x).is_empty():
+				cat_n += 1
+		_label(inv_list, "Katalog: %d/%d eser bulundu" % [cat_n, Catalog.all_items().size()], 17, Color(0.6, 1, 0.6))
+		_label(inv_list, "Eski koleksiyon", 18, Color(1, 0.85, 0.4))
 		for c in GameState.COLLECTIBLES:
 			var has: bool = GameState.collection.has(c)
 			_label(inv_list, ("✔ " if has else "? ") + (c if has else "Bilinmeyen eser"), 20, Color(1, 0.85, 0.4) if has else Color(0.6, 0.6, 0.6))
@@ -688,9 +773,11 @@ func open_inventory() -> void:
 			var it: Dictionary = GameState.inventory[i]
 			var h := HBoxContainer.new()
 			inv_list.add_child(h)
-			var col := Color(1, 0.85, 0.4) if GameState.COLLECTIBLES.has(it["name"]) else Color.WHITE
-			_label(h, "%s  —  %d Akçe" % [it["name"], GameState.sell_price(int(it["value"]))], 19, col)
+			var rar := Catalog.rarity_of(it)
+			var col: Color = Catalog.RARITY_COLORS[rar] if rar > 0 else (Color(1, 0.85, 0.4) if GameState.COLLECTIBLES.has(it["name"]) else Color.WHITE)
+			_label(h, "%s [%s]  —  %d Akçe" % [it["name"], Catalog.RARITY[rar], GameState.sell_price(int(it["value"]))], 18, col)
 			var idx := i
+			_btn(h, "İncele", func(): open_inspect(GameState.inventory[idx]), Vector2(96, 48))
 			_btn(h, "Sat", func():
 				var v := GameState.sell_item(idx)
 				toast("+%d Akçe" % v)
@@ -737,6 +824,29 @@ func open_shop() -> void:
 		not GameState.has_pickaxe and GameState.money >= GameState.PICKAXE_PRICE, func(): toast(GameState.buy("pickaxe")))
 	_shop_row("Enerji İçeceği", "+%d enerji (şu an %d/100)" % [int(GameState.ENERGY_DRINK["energy"]), int(GameState.energy)], "%d Akçe" % GameState.ENERGY_DRINK["price"],
 		GameState.money >= GameState.ENERGY_DRINK["price"] and GameState.energy < 99.0, func(): toast(GameState.buy("energy")))
+	_section("Araçlar ve Ekipman")
+	for id in GameState.EQUIPMENT.keys():
+		var e: Dictionary = GameState.EQUIPMENT[id]
+		var owned: bool = GameState.has_eq(id) and not e.get("consumable", false)
+		var eid: String = id
+		_shop_row("%s%s" % [e["name"], "" if owned else "  (Sv %d)" % e["level"]], e["desc"],
+			"Sahipsin ✔" if owned else "%d Akçe" % e["price"],
+			not owned and GameState.money >= int(e["price"]) and GameState.level() >= int(e["level"]), func():
+				var r := GameState.buy_equipment(eid)
+				toast("%s alındı." % e["name"] if r == "OK" else r)
+				main.vehicles.refresh())
+	if GameState.has_eq("tent"):
+		_shop_row("Kamp Kur", "Çadırı önüne kur (eski kampın yeri değişir).", "Kur", true, func(): toast(main.vehicles.set_camp()))
+	var hp := GameState.hq_price()
+	if GameState.hq_level == 0:
+		_shop_row("Kâşif Merkezi (Sv 3)", "Doğuş noktasının yanında merkez binası: müze, açık artırma, +%5 satış.", "%d Akçe" % hp,
+			GameState.money >= hp and GameState.level() >= 3, func():
+				var r := GameState.buy_hq()
+				if r == "OK":
+					main.vehicles._build_hq()
+					toast("Kâşif Merkezi inşa edildi! Haritada turuncu kare.")
+				else:
+					toast(r))
 	_section("Geliştirmeler")
 	for key in GameState.UPGRADES.keys():
 		var u: Dictionary = GameState.UPGRADES[key]
@@ -774,7 +884,24 @@ func open_quests() -> void:
 	for c in quest_list.get_children():
 		c.queue_free()
 	var lv := GameState.level()
-	_label(quest_list, "Seviye %d · XP %d / %d · Toplam bulunan: %d" % [lv, GameState.xp, GameState.xp_for(lv + 1), GameState.total_found], 18)
+	_label(quest_list, "Seviye %d/%d · XP %d / %d · Yetenek puanı: %d · Unvan: %s" % [lv, GameState.MAX_LEVEL, GameState.xp, GameState.xp_for(lv + 1),
+		GameState.skill_points(), GameState.title if GameState.title != "" else "-"], 18)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 8)
+	quest_list.add_child(tabs)
+	for tb in [["quests", "Görevler"], ["story", "Hikâye"], ["skills", "Yetenekler"], ["ach", "Başarımlar"], ["map", "Keşif"]]:
+		var tv: String = tb[0]
+		var b := _btn(tabs, tb[1], func():
+			career_tab = tv
+			open_quests(), Vector2(130, 50))
+		b.toggle_mode = true
+		b.button_pressed = career_tab == tv
+	if career_tab != "quests":
+		_career_tab()
+		quest_panel.visible = true
+		return
+	if not GameState.side_quest.is_empty():
+		_label(quest_list, "Yan görev: " + GameState.side_quest["text"], 17, Color(0.5, 0.8, 1.0))
 	_label(quest_list, "Günlük Görevler (%s)" % GameState.daily_date, 22, Color(1, 0.85, 0.4))
 	for i in GameState.daily.size():
 		var q: Dictionary = GameState.daily[i]
@@ -804,3 +931,367 @@ func open_quests() -> void:
 			open_quests(), Vector2(140, 52))
 		b.disabled = claimed or not done
 	quest_panel.visible = true
+
+
+# ================= Faz 3 panelleri =================
+func _build_phase3() -> void:
+	dev_panel = _modal("Cihaz Paneli")
+	dev_body = _scroll_list(dev_panel)
+	dev_screen = DeviceScreen.new()
+	dev_screen.custom_minimum_size = Vector2(700, 200)
+	dev_panel.get_node("V").add_child(dev_screen)
+	dev_panel.get_node("V").move_child(dev_screen, 1)
+	dialog_panel = _modal("Konuşma")
+	dialog_panel.custom_minimum_size = Vector2(760, 420)
+	dialog_body = _scroll_list(dialog_panel)
+	camp_panel = _modal("Kamp")
+	camp_panel.custom_minimum_size = Vector2(620, 360)
+	camp_body = _scroll_list(camp_panel)
+	hq_panel = _modal("Kâşif Merkezi")
+	hq_panel.custom_minimum_size = Vector2(900, 580)
+	hq_list = _scroll_list(hq_panel)
+	inspect_panel = _modal("Eser İnceleme")
+	inspect_panel.custom_minimum_size = Vector2(560, 500)
+	inspect_view = ItemViewer.new()
+	inspect_panel.get_node("V").add_child(inspect_view)
+	inspect_lbl = _label(inspect_panel.get_node("V"), "", 18)
+	# Sinematik keşif katmanı
+	cine_layer = Control.new()
+	cine_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cine_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cine_layer.visible = false
+	root.add_child(cine_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cine_layer.add_child(dim)
+	cine_view = ItemViewer.new()
+	cine_view.set_anchors_preset(Control.PRESET_CENTER)
+	cine_view.custom_minimum_size = Vector2(460, 360)
+	cine_view.position = Vector2(-230, -220)
+	cine_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cine_layer.add_child(cine_view)
+	cine_lbl = Label.new()
+	cine_lbl.set_anchors_preset(Control.PRESET_CENTER)
+	cine_lbl.position = Vector2(-400, 150)
+	cine_lbl.custom_minimum_size = Vector2(800, 0)
+	cine_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cine_lbl.add_theme_font_size_override("font_size", 34)
+	cine_lbl.add_theme_constant_override("outline_size", 10)
+	cine_lbl.add_theme_color_override("font_outline_color", Color.BLACK)
+	cine_layer.add_child(cine_lbl)
+	# Gece görüşü: ekranı okuyup parlaklaştıran yeşil filtre
+	nv_rect = ColorRect.new()
+	nv_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	nv_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = """
+shader_type canvas_item;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
+void fragment() {
+	vec3 c = texture(screen_tex, SCREEN_UV).rgb;
+	float l = dot(c, vec3(0.3, 0.59, 0.11));
+	l = clamp(pow(l, 0.45) * 1.6, 0.0, 1.0);
+	float vig = 1.0 - smoothstep(0.35, 0.75, distance(SCREEN_UV, vec2(0.5)));
+	float scan = 0.92 + 0.08 * sin(SCREEN_UV.y * 600.0 + TIME * 8.0);
+	COLOR = vec4(vec3(0.15, 1.0, 0.3) * l * vig * scan, 1.0);
+}
+"""
+	var nm := ShaderMaterial.new()
+	nm.shader = sh
+	nv_rect.material = nm
+	nv_rect.visible = false
+	root.add_child(nv_rect)
+	root.move_child(nv_rect, 1)
+
+
+## Destansı / efsanevi buluntularda sinematik gösterim
+func cinematic(item: Dictionary) -> void:
+	cine_view.show_item(item)
+	cine_view.spin = 2.5
+	var rar := int(item.get("rarity", 2))
+	cine_lbl.text = "%s!\n%s — %d Akçe" % [Catalog.RARITY[rar].to_upper(), item["name"], item["value"]]
+	cine_lbl.add_theme_color_override("font_color", Catalog.RARITY_COLORS[rar])
+	cine_layer.visible = true
+	cine_layer.modulate.a = 0.0
+	cine_view.scale = Vector2(0.6, 0.6)
+	if main:
+		main.play_chime()
+	var tw := create_tween()
+	tw.tween_property(cine_layer, "modulate:a", 1.0, 0.4)
+	tw.parallel().tween_property(cine_view, "scale", Vector2.ONE, 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(2.6)
+	tw.tween_property(cine_layer, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(func(): cine_layer.visible = false)
+
+
+func open_inspect(item: Dictionary) -> void:
+	close_all()
+	inspect_view.show_item(item)
+	var rar := Catalog.rarity_of(item)
+	inspect_lbl.text = "%s\nNadirlik: %s · Değer: %d Akçe\nParmağınla sürükleyerek döndür." % [item["name"], Catalog.RARITY[rar], int(item["value"])]
+	inspect_lbl.add_theme_color_override("font_color", Catalog.RARITY_COLORS[rar])
+	inspect_panel.visible = true
+
+
+func cycle_light() -> void:
+	var modes := ["flashlight"]
+	if GameState.has_eq("torch"):
+		modes.append("torch")
+	if GameState.has_eq("nightvision"):
+		modes.append("nightvision")
+	modes.append("off")
+	var i := modes.find(GameState.light_mode)
+	GameState.light_mode = modes[(i + 1) % modes.size()]
+	main.player.refresh_light()
+	toast("Işık: %s" % {"flashlight": "El feneri", "torch": "Meşale", "nightvision": "Gece görüşü", "off": "Kapalı"}[GameState.light_mode])
+
+
+# --- Cihaz paneli ---
+func open_device() -> void:
+	close_all()
+	dev_screen.main = main
+	dev_screen.mode = "auto"
+	_fill_device()
+	dev_panel.visible = true
+
+
+func _fill_device() -> void:
+	for c in dev_body.get_children():
+		c.queue_free()
+	var d: Dictionary = GameState.det()
+	_label(dev_body, "%s [%s] · Batarya %%%d · Kalibrasyon %%%d · Dayanıklılık %%%d" % [d["name"], d["tech"], int(GameState.battery),
+		int(GameState.calibration * 100), int(GameState.durability["detector"])], 17, Color(1, 0.85, 0.4))
+	var sh := HBoxContainer.new()
+	dev_body.add_child(sh)
+	_label(sh, "Hassasiyet %.2f (yüksek = derin ama gürültülü)" % GameState.sensitivity, 16)
+	var sl := HSlider.new()
+	sl.min_value = 0.5
+	sl.max_value = 1.5
+	sl.step = 0.05
+	sl.value = GameState.sensitivity
+	sl.custom_minimum_size = Vector2(260, 44)
+	sl.value_changed.connect(func(v):
+		GameState.sensitivity = v
+		sh.get_child(0).text = "Hassasiyet %.2f (yüksek = derin ama gürültülü)" % v)
+	sh.add_child(sl)
+	var fr := HBoxContainer.new()
+	dev_body.add_child(fr)
+	var fb := _btn(fr, "Demir eleme: %s" % ("AÇIK" if GameState.iron_filter else "KAPALI"), func():
+		GameState.iron_filter = not GameState.iron_filter
+		_fill_device(), Vector2(260, 52))
+	fb.disabled = GameState.is_pi()
+	var cb := _btn(fr, "Kalibre Et" if not calibrating else "Kalibre ediliyor...", func(): calibrate(), Vector2(220, 52))
+	cb.disabled = calibrating or GameState.battery <= 0.0
+	if GameState.is_pi():
+		_label(dev_body, "PI cihazlarda ayrım filtresi yoktur.", 14, Color(0.7, 0.8, 1))
+	var gr := HBoxContainer.new()
+	dev_body.add_child(gr)
+	var gb := _btn(gr, "Radar Taraması (GPR)", func():
+		if GameState.battery < 2.0:
+			toast("Batarya yetersiz.")
+			return
+		GameState.battery -= 2.0
+		dev_screen.scan_gpr()
+		_fill_device(), Vector2(260, 52))
+	gb.disabled = not GameState.has_eq("gpr") or main.in_cave
+	_btn(gr, "Dedektör Ekranı", func():
+		dev_screen.mode = "auto", Vector2(200, 52))
+	if not GameState.has_eq("gpr"):
+		_label(dev_body, "Yer radarı ve 3 eksen gradyometre: Mağazadan Sanal Yer Radarı al.", 14, Color(0.7, 0.7, 0.7))
+	elif dev_screen.gpr_info != "":
+		var g3 := dev_screen.grad3
+		_label(dev_body, "GPR: %s\n3 eksen gradyometre (0.8 m): Gx %+.2f · Gy %+.2f · Gz %+.2f · |G| %.2f" % [
+			dev_screen.gpr_info, g3.x, g3.y, g3.z, g3.length()], 16, Color(0.8, 1, 0.8))
+
+
+## Kalibrasyon: 3 saniye cihazı yere tutar; kalibrasyon %100'e döner
+func calibrate() -> void:
+	if calibrating:
+		return
+	calibrating = true
+	main.player.frozen = true
+	_fill_device()
+	toast("Kalibrasyon: cihazı sabit tut...", 3.0)
+	get_tree().create_timer(3.0).timeout.connect(func():
+		calibrating = false
+		main.player.frozen = false
+		GameState.calibration = 1.0
+		GameState.drain_battery(1.0, 1.0)
+		toast("Kalibrasyon tamamlandı (%100).")
+		if dev_panel.visible:
+			_fill_device())
+
+
+# --- Diyalog ---
+func open_dialog(n: Dictionary, last := "") -> void:
+	close_all()
+	for c in dialog_body.get_children():
+		c.queue_free()
+	var dlg: Array = main.npcs.dialog_for(n)
+	dialog_panel.get_node("V").get_child(0).get_child(0).text = n["name"]
+	_label(dialog_body, dlg[0], 19)
+	if last != "":
+		_label(dialog_body, "» " + last, 17, Color(0.6, 1.0, 0.6))
+	for o in dlg[1]:
+		var cbk: Callable = o[2]
+		var b := _btn(dialog_body, o[0], func():
+			var r = cbk.call()
+			open_dialog(n, str(r)), Vector2(0, 54))
+		b.disabled = not o[1]
+	_btn(dialog_body, "Hoşça kal", func(): dialog_panel.visible = false, Vector2(0, 50))
+	dialog_panel.visible = true
+
+
+# --- Kamp ---
+func open_camp() -> void:
+	close_all()
+	for c in camp_body.get_children():
+		c.queue_free()
+	_label(camp_body, "Enerji %d/100 · Batarya %%%d" % [int(GameState.energy), int(GameState.battery)], 18)
+	_btn(camp_body, "Uyu (enerji dolar, 8 saat geçer)", func():
+		toast(main.vehicles.sleep(), 4.0)
+		camp_panel.visible = false, Vector2(0, 56))
+	var gb := _btn(camp_body, "Bataryayı Şarj Et (jeneratör)", func():
+		toast(main.vehicles.charge())
+		open_camp(), Vector2(0, 56))
+	gb.disabled = main.vehicles.generator == null
+	if main.vehicles.generator == null:
+		_label(camp_body, "Jeneratör yok: mağazadan alabilirsin.", 15, Color(0.7, 0.7, 0.7))
+	camp_panel.visible = true
+
+
+# --- Kâşif Merkezi: müze, açık artırma, bina geliştirme ---
+func open_hq() -> void:
+	close_all()
+	for c in hq_list.get_children():
+		c.queue_free()
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 8)
+	hq_list.add_child(tabs)
+	for tb in [["museum", "Müze (%d)" % GameState.museum.size()], ["auction", "Açık Artırma"], ["build", "Bina"]]:
+		var tv: String = tb[0]
+		var b := _btn(tabs, tb[1], func():
+			hq_tab = tv
+			open_hq(), Vector2(200, 50))
+		b.toggle_mode = true
+		b.button_pressed = hq_tab == tv
+	match hq_tab:
+		"museum":
+			_label(hq_list, "Müze bonusu: satışlarda +%%%.1f (eser başına %%0.5, en çok %%25). Son 6 eser binada sergilenir." % (minf(0.25, GameState.museum.size() * 0.005) * 100), 16, Color(0.6, 1, 0.6))
+			_label(hq_list, "Bağışlanabilir eşyalar", 20, Color(1, 0.85, 0.4))
+			for i in GameState.inventory.size():
+				var it: Dictionary = GameState.inventory[i]
+				var h := HBoxContainer.new()
+				hq_list.add_child(h)
+				var rar := Catalog.rarity_of(it)
+				_label(h, "%s [%s] %d Akçe" % [it["name"], Catalog.RARITY[rar], int(it["value"])], 17, Catalog.RARITY_COLORS[rar])
+				var idx := i
+				_btn(h, "İncele", func(): open_inspect(GameState.inventory[idx]), Vector2(100, 48))
+				_btn(h, "Bağışla", func():
+					GameState.donate(idx)
+					main.vehicles._build_hq()
+					open_hq(), Vector2(110, 48))
+			_label(hq_list, "Sergilenen eserler", 20, Color(1, 0.85, 0.4))
+			for it in GameState.museum:
+				var h := HBoxContainer.new()
+				hq_list.add_child(h)
+				var rar := Catalog.rarity_of(it)
+				_label(h, "%s [%s]" % [it["name"], Catalog.RARITY[rar]], 17, Catalog.RARITY_COLORS[rar])
+				var item: Dictionary = it
+				_btn(h, "İncele", func(): open_inspect(item), Vector2(100, 48))
+		"auction":
+			_label(hq_list, "Teklif verenler çevrimdışı NPC koleksiyonculardır (gerçek oyuncu değil). Teklifler eşyanın değerine ve nadirliğine göre yükselir. Süre: %d sn. Açık slot: %d/%d" % [
+				int(GameState.AUCTION_TIME), GameState.auction_slots() - GameState.auctions.size(), GameState.auction_slots()], 15, Color(0.8, 0.8, 0.8))
+			for a in GameState.auctions:
+				var it: Dictionary = a["item"]
+				_label(hq_list, "⏳ %s — en yüksek teklif: %s (%s) · kalan %d sn" % [it["name"],
+					str(a["bid"]) if int(a["bid"]) > 0 else "yok", a["bidder"] if a["bidder"] != "" else "-", int(a["left"])], 17, Color(1, 0.85, 0.4))
+			_btn(hq_list, "Teklifleri Yenile", func(): open_hq(), Vector2(0, 48))
+			for i in GameState.inventory.size():
+				var it: Dictionary = GameState.inventory[i]
+				var h := HBoxContainer.new()
+				hq_list.add_child(h)
+				var rar := Catalog.rarity_of(it)
+				_label(h, "%s [%s] değer %d" % [it["name"], Catalog.RARITY[rar], int(it["value"])], 17, Catalog.RARITY_COLORS[rar])
+				var idx := i
+				var b := _btn(h, "Artırmaya Çıkar", func():
+					GameState.start_auction(idx)
+					open_hq(), Vector2(190, 48))
+				b.disabled = GameState.auctions.size() >= GameState.auction_slots()
+		"build":
+			_label(hq_list, "Merkez seviyesi: %d/3\n• Her seviye: satışlarda +%%5, +1 açık artırma slotu\n• Seviye 2: üst kat · Seviye 3: altın kubbe" % GameState.hq_level, 18)
+			var p := GameState.hq_price()
+			var b := _btn(hq_list, "Geliştir (%d Akçe)" % p if p > 0 else "En üst seviye", func():
+				var r := GameState.buy_hq()
+				if r == "OK":
+					main.vehicles._build_hq()
+					main.play_chime()
+					toast("Merkez geliştirildi!")
+				else:
+					toast(r)
+				open_hq(), Vector2(0, 56))
+			b.disabled = p < 0 or GameState.money < p
+	hq_panel.visible = true
+
+
+func _career_tab() -> void:
+	match career_tab:
+		"story":
+			_label(quest_list, "Hikâye: Kayıp Vadi'nin Sırrı (Profesör Ayla ile konuş)", 20, Color(1, 0.85, 0.4))
+			for i in GameState.STORY.size():
+				var st: Dictionary = GameState.STORY[i]
+				var mark := "✔" if i < GameState.story_step else ("▶" if i == GameState.story_step else "•")
+				_label(quest_list, "%s Bölüm %d: %s  (%d Akçe + %d XP)" % [mark, i + 1, st["text"], st["money"], st["xp"]], 17,
+					Color(0.6, 1, 0.6) if i < GameState.story_step else Color.WHITE)
+		"skills":
+			_label(quest_list, "Her seviyede 1 yetenek puanı. Her dal en fazla %d kademe." % GameState.SKILL_MAX, 16)
+			for k in GameState.SKILLS.keys():
+				var sk: Dictionary = GameState.SKILLS[k]
+				var h := HBoxContainer.new()
+				quest_list.add_child(h)
+				var r: int = GameState.skills[k]
+				_label(h, "%s  [%s]\n%s" % [sk["name"], "■".repeat(r) + "□".repeat(GameState.SKILL_MAX - r), sk["desc"]], 17)
+				var kk: String = k
+				var b := _btn(h, "Geliştir", func():
+					if GameState.learn_skill(kk):
+						main.play_chime()
+					open_quests(), Vector2(140, 52))
+				b.disabled = r >= GameState.SKILL_MAX or GameState.skill_points() <= 0
+		"ach":
+			_label(quest_list, "Başarımlar %d/%d — bir unvan seç:" % [GameState.achievements.size(), GameState.ACHIEVEMENTS.size()], 18)
+			for id in GameState.ACHIEVEMENTS.keys():
+				var a: Dictionary = GameState.ACHIEVEMENTS[id]
+				var has: bool = GameState.achievements.has(id)
+				var h := HBoxContainer.new()
+				quest_list.add_child(h)
+				_label(h, "%s %s — unvan: \"%s\"" % ["🏆" if has else "🔒", a["text"], a["title"]], 17, Color(1, 0.85, 0.4) if has else Color(0.6, 0.6, 0.6))
+				if has:
+					var tt: String = a["title"]
+					var b := _btn(h, "Takılı" if GameState.title == tt else "Unvanı Kullan", func():
+						GameState.title = tt
+						_refresh_stats()
+						open_quests(), Vector2(170, 48))
+					b.disabled = GameState.title == tt
+		"map":
+			_label(quest_list, "Keşfedilen harita: %%%d" % int(GameState.explored_ratio() * 100), 20, Color(1, 0.85, 0.4))
+			_label(quest_list, "Bölgesel keşif ödülleri: her bölge (harita 4×4 bölgeye ayrılır) %%70 keşfedildiğinde 250 Akçe + 100 XP.", 16)
+			for rz in 4:
+				var line := ""
+				for rx in 4:
+					var r := region_ratio(rx, rz)
+					line += ("✔%3d%%  " if GameState.region_rewards.has("%d,%d" % [rx, rz]) else " %3d%%  ") % int(r * 100)
+				_label(quest_list, line, 17)
+			_label(quest_list, "Efsanevi hazine haritası: %s" % ("var (haritada altın X)" if GameState.legend_map else "yok — Tüccar Selim satıyor (Sv 6)"), 16)
+
+
+func region_ratio(rx: int, rz: int) -> float:
+	if GameState.explored.size() != GameState.FOG_N * GameState.FOG_N:
+		return 0.0
+	var n := 0
+	var q := GameState.FOG_N / 4
+	for z in range(rz * q, (rz + 1) * q):
+		for x in range(rx * q, (rx + 1) * q):
+			n += GameState.explored[z * GameState.FOG_N + x]
+	return n / float(q * q)
