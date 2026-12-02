@@ -309,6 +309,8 @@ func _process(delta: float) -> void:
 	vib_cd -= delta
 	_quest_t += delta
 	if _quest_t >= 0.5 and quest != null and not in_cave:
+		for cm in Company.tick():
+			ui.toast(cm, 5.0)
 		var qm := quest.tick(_quest_t, player.global_position)
 		_quest_t = 0.0
 		if qm != "":

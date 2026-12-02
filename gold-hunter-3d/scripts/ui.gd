@@ -1203,7 +1203,7 @@ func open_hq() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 8)
 	hq_list.add_child(tabs)
-	for tb in [["museum", "Müze (%d)" % GameState.museum.size()], ["auction", "Açık Artırma"], ["build", "Bina"]]:
+	for tb in [["museum", "Müze (%d)" % GameState.museum.size()], ["auction", "Açık Artırma"], ["company", "Şirket"], ["build", "Bina"]]:
 		var tv: String = tb[0]
 		var b := _btn(tabs, tb[1], func():
 			hq_tab = tv
@@ -1253,6 +1253,8 @@ func open_hq() -> void:
 					GameState.start_auction(idx)
 					open_hq(), Vector2(190, 48))
 				b.disabled = GameState.auctions.size() >= GameState.auction_slots()
+		"company":
+			_company_tab()
 		"build":
 			_label(hq_list, "Merkez seviyesi: %d/3\n• Her seviye: satışlarda +%%5, +1 açık artırma slotu\n• Seviye 2: üst kat · Seviye 3: altın kubbe" % GameState.hq_level, 18)
 			var p := GameState.hq_price()
@@ -1407,3 +1409,57 @@ func _adventure_tab() -> void:
 		if a["choice"] == "secret":
 			tx += "  Kalan süre: %d sn" % int(a["timer"])
 		_label(quest_list, tx, 17, Color(1, 0.7, 0.5))
+
+
+func _company_tab() -> void:
+	var cc := Company.c()
+	var res := func(r: String):
+		toast("Tamam." if r == "OK" else r)
+		open_hq()
+	_label(hq_list, "Gün %d · Şirket değeri %d Akçe · Kadro %d/%d" % [cc["day"], Company.company_value(), Company.total_staff(),
+		Company.MAX_STAFF + GameState.hq_level * 2], 18, Color(1, 0.85, 0.4))
+	_label(hq_list, "Personel (maaşlar her oyun gününde ödenir; ödenemezse biri ayrılır)", 18, Color(0.7, 0.9, 1))
+	for k in Company.STAFF:
+		var st: Dictionary = Company.STAFF[k]
+		var h := HBoxContainer.new()
+		hq_list.add_child(h)
+		_label(h, "%s: %d (görevde %d) · maaş %d/gün · %s" % [st["name"], Company.staff(k), Company.busy(k), st["salary"], st["desc"]], 16)
+		var kk: String = k
+		_btn(h, "İşe al (%d)" % st["hire"], func(): res.call(Company.hire(kk)), Vector2(150, 46))
+		_btn(h, "Çıkar", func(): res.call(Company.fire(kk)), Vector2(90, 46))
+	_label(hq_list, "Araştırma Laboratuvarı (Merkez Sv2 + mühendis)", 18, Color(0.7, 0.9, 1))
+	if cc["rnd"] != "":
+		var r: Dictionary = Company.RND[cc["rnd"]]
+		_label(hq_list, "Süren proje: %s — %d/%d puan" % [r["name"], cc["rnd_pts"], r["pts"]], 16, Color(0.6, 1, 0.6))
+	for id in Company.RND:
+		var r: Dictionary = Company.RND[id]
+		var h := HBoxContainer.new()
+		hq_list.add_child(h)
+		_label(h, "%s · %s · %d Akçe, %d puan%s" % [r["name"], r["desc"], r["cost"], r["pts"], " ✔" if Company.has_rnd(id) else ""], 16)
+		var rid: String = id
+		var b := _btn(h, "Başlat", func(): res.call(Company.start_rnd(rid)), Vector2(110, 46))
+		b.disabled = Company.has_rnd(id) or cc["rnd"] != ""
+	_label(hq_list, "Filo: %s (bakım %d Akçe/gün/araç)" % [", ".join(Company.fleet()) if not Company.fleet().is_empty() else "yok", Company.FLEET_UPKEEP], 16)
+	_label(hq_list, "Uluslararası görevler (kurgusal bölgeler)", 18, Color(0.7, 0.9, 1))
+	for m in cc["missions"]:
+		_label(hq_list, "Yolda: %s — %d gün kaldı" % [m["name"], m["left"]], 16, Color(0.6, 1, 0.6))
+	for i in Company.MISSIONS.size():
+		var ms: Dictionary = Company.MISSIONS[i]
+		var need := PackedStringArray()
+		for k in ms["need"]:
+			need.append("%d %s" % [ms["need"][k], Company.STAFF[k]["name"]])
+		var h := HBoxContainer.new()
+		hq_list.add_child(h)
+		_label(h, "%s · %d gün · %s · masraf %d · ödül %d–%d + eser" % [ms["name"], ms["days"], ", ".join(need), ms["cost"], ms["reward"][0], ms["reward"][1]], 15)
+		var mi := i
+		_btn(h, "Gönder", func(): res.call(Company.start_mission(mi)), Vector2(110, 46))
+	_label(hq_list, "Rakip şirketler sıralaması", 18, Color(0.7, 0.9, 1))
+	var rank := 1
+	for row in Company.ranking():
+		_label(hq_list, "%d. %s — %d Akçe" % [rank, row[0], row[1]], 16, Color(1, 0.85, 0.4) if row[0] == "Senin şirketin" else Color.WHITE)
+		rank += 1
+	_label(hq_list, "Gelir-gider defteri", 18, Color(0.7, 0.9, 1))
+	var led: Array = cc["ledger"]
+	for i in range(led.size() - 1, -1, -1):
+		var e: Array = led[i]
+		_label(hq_list, "Gün %d · %s · %s%d" % [e[0], e[1], "+" if int(e[2]) >= 0 else "", e[2]], 15, Color(0.6, 1, 0.6) if int(e[2]) >= 0 else Color(1, 0.6, 0.5))

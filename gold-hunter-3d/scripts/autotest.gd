@@ -214,6 +214,7 @@ func run(main) -> void:
 	await quest_tests()
 	dig_tests()
 	await restore_tests()
+	await company_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -373,6 +374,54 @@ func drone_tests() -> void:
 		v._drone_step(0.05)
 	check("Drone eve iner (batarya bitmeden)", not v.flying and v.hud == null)
 	v.drone_mode = "camera"
+
+
+func company_tests() -> void:
+	GameState.company = {}
+	var hq0 := GameState.hq_level
+	if GameState.hq_level < 2:
+		GameState.money += 20000
+		while GameState.hq_level < 2:
+			GameState.buy_hq()
+	GameState.money = 30000
+	check("Şirket: işe alma", Company.hire("arkeolog") == "OK" and Company.hire("muhendis") == "OK" and Company.hire("isci") == "OK" and Company.hire("isci") == "OK")
+	var sb0 := GameState.sell_bonus()
+	check("Arkeolog satış bonusu verir", Company.staff("arkeolog") == 1 and sb0 >= 0.04)
+	check("Ar-Ge başlar", Company.start_rnd("bobin") == "OK")
+	var r0 := GameState.detector_range()
+	var m0 := GameState.money
+	var msgs: Array = []
+	for d in 3:
+		msgs += Company.new_day()
+	check("Ar-Ge tamamlanır ve dedektör menzilini artırır", Company.has_rnd("bobin") and GameState.detector_range() > r0 * 1.1, str(msgs))
+	check("Günlük gelir ve maaş gideri deftere işlenir", Company.c()["ledger"].size() >= 4 and GameState.money != m0)
+	check("Görev için personel yetersizse reddedilir", Company.start_mission(2) != "OK")
+	var inv0 := GameState.inventory.size()
+	check("Uluslararası görev başlar, personel meşgul", Company.start_mission(0) == "OK" and Company.busy("isci") == 2 and Company.fire("isci") != "OK")
+	msgs = Company.new_day()
+	msgs += Company.new_day()
+	check("Görev süresi dolunca sonuçlanır", Company.c()["missions"].is_empty() and msgs.size() > 0, str(msgs))
+	# gün dönümü tespiti
+	var d0 := int(Company.c()["day"])
+	Company.c()["last_tod"] = 23.9
+	GameState.time_of_day = 0.1
+	Company.tick()
+	check("Gece yarısı yeni gün işlenir", int(Company.c()["day"]) == d0 + 1)
+	# ödenemeyen maaş
+	GameState.money = 0
+	var n0 := Company.total_staff()
+	Company.new_day()
+	check("Maaş ödenemezse bir çalışan ayrılır", Company.total_staff() == n0 - 1)
+	check("Rakip sıralaması", Company.ranking().size() == 4)
+	m.ui.hq_tab = "company"
+	m.ui.open_hq()
+	await frames(2)
+	check("Şirket sekmesi içerik üretir", m.ui.hq_list.get_child_count() > 20)
+	m.ui.close_all()
+	GameState.money = 5000
+	GameState.hq_level = hq0
+	GameState.company = {}
+	m.vehicles._build_hq()
 
 
 func restore_tests() -> void:

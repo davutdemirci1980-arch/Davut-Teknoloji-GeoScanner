@@ -165,11 +165,12 @@ var side_quest := {}            # {target_id, text, money, xp}
 var earned_total := 0
 var rubble_cleared := false
 var region_rewards: Array = []
-var saved_scans: Array = []
+var saved_scans: Array = []     # laboratuvarda kaydedilen taramalar (en çok 8)
 var adventure := {}             # aktif macera zinciri (QuestEngine)
 var adv_chain := 0
 var adv_used: Array = []
-var drone_pois: Array = []      # [[x, z, tür]] drone ile işaretlenen ilgi noktaları      # laboratuvarda kaydedilen taramalar (en çok 8)
+var drone_pois: Array = []      # [[x, z, tür]] drone ile işaretlenen ilgi noktaları
+var company := {}               # Company modülü durumu
 var rubble_hits := 0
 
 var settings := {"quality": 1, "fps": 60, "sens": 1.0, "volume": 0.8, "dynres": true, "autoq": true}
@@ -222,7 +223,7 @@ func detector_range() -> float:
 	var r: float = det()["range"]
 	r *= 0.6 if durability["detector"] <= 0.0 else 1.0
 	r *= lerpf(0.75, 1.2, clampf((sensitivity - 0.5), 0.0, 1.0))
-	return r * (1.0 + skills["dedektor"] * 0.04)
+	return r * (1.0 + skills["dedektor"] * 0.04) * (1.12 if Company.has_rnd("bobin") else 1.0)
 
 func is_pi() -> bool:
 	return det().get("tech", "VLF") == "PI"
@@ -232,7 +233,7 @@ func has_eq(id: String) -> bool:
 
 ## Batarya tüketimi (saniyede %)
 func drain_battery(delta: float, rate: float) -> void:
-	battery = maxf(0.0, battery - delta * rate * (1.0 - skills["dayaniklilik"] * 0.08))
+	battery = maxf(0.0, battery - delta * rate * (1.0 - skills["dayaniklilik"] * 0.08) * (0.75 if Company.has_rnd("batarya") else 1.0))
 
 ## Kalibrasyon zamanla ve sarsıntıyla bozulur
 func drift_calibration(delta: float) -> void:
@@ -242,7 +243,7 @@ func max_dig_depth() -> float:
 	return [2.8, 3.0, 3.2, 3.4][upgrades["shovel"]]   # yeraltı odası/mağara ücretsiz erişilebilir
 
 func dig_step() -> float:
-	return [0.22, 0.3, 0.38, 0.46][upgrades["shovel"]] * (1.0 + skills["kazici"] * 0.06)
+	return [0.22, 0.3, 0.38, 0.46][upgrades["shovel"]] * (1.0 + skills["kazici"] * 0.06) * (1.1 if Company.has_rnd("alasim") else 1.0)
 
 func dig_energy_mul() -> float:
 	return 1.0 - skills["kazici"] * 0.05
@@ -408,7 +409,7 @@ func _check_set(ci: int) -> void:
 		message.emit("TAM SET: %s koleksiyonu tamamlandı! +%d Akçe" % [cn, Catalog.SET_FULL["money"]])
 
 func sell_bonus() -> float:
-	return minf(0.3, (level() - 1) * 0.03) + skills["tuccar"] * 0.03 + minf(0.25, museum.size() * 0.005) + hq_level * 0.05
+	return minf(0.3, (level() - 1) * 0.03) + skills["tuccar"] * 0.03 + minf(0.25, museum.size() * 0.005) + hq_level * 0.05 + Company.staff("arkeolog") * 0.04
 
 ## Satış merkezi fiyatı: seviye (%3/seviye, en çok %30), tüccar yeteneği, müze ve merkez bonusu
 func sell_price(value: int) -> int:
@@ -726,7 +727,7 @@ func save_game() -> void:
 		"set_rewards": set_rewards, "explored": Marshalls.raw_to_base64(explored.compress(FileAccess.COMPRESSION_DEFLATE)) if explored.size() > 0 else "",
 		"story_step": story_step, "hint_targets": hint_targets, "legend_map": legend_map, "rival_taken": rival_taken,
 		"beat_rivals": beat_rivals, "camp": camp, "atv_pos": atv_pos, "side_quest": side_quest, "earned_total": earned_total,
-		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used, "drone_pois": drone_pois,
+		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used, "drone_pois": drone_pois, "company": company,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -829,6 +830,7 @@ func load_game() -> void:
 	adv_chain = int(d.get("adv_chain", 0))
 	adv_used = d.get("adv_used", [])
 	drone_pois = d.get("drone_pois", [])
+	company = d.get("company", {})
 	if int(d.get("version", 1)) < 3:
 		earned_total = money
 	loaded = true
@@ -904,6 +906,7 @@ func reset_game() -> void:
 	adv_chain = 0
 	adv_used = []
 	drone_pois = []
+	company = {}
 	loaded = false
 	world = null
 	player = null
