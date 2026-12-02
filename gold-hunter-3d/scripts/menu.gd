@@ -58,7 +58,7 @@ func _ready() -> void:
 	_build_ui()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--menushot="):
-			for i in 150:
+			for i in int(OS.get_environment("SHOTF") if OS.get_environment("SHOTF") != "" else "150"):
 				await get_tree().process_frame
 			get_viewport().get_texture().get_image().save_png(a.substr(11))
 			get_tree().quit()
@@ -89,6 +89,14 @@ func _build_ui() -> void:
 	v.position = Vector2(70, 90)
 	v.add_theme_constant_override("separation", 14)
 	root.add_child(v)
+	var studio := Label.new()
+	studio.name = "Studio"
+	studio.text = "DAVİT BLACKSMİTH sunar"
+	studio.add_theme_font_size_override("font_size", 26)
+	studio.add_theme_color_override("font_color", Color(0.95, 0.9, 0.8))
+	studio.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	studio.add_theme_constant_override("outline_size", 6)
+	v.add_child(studio)
 	var title := Label.new()
 	title.text = "GOLD HUNTER 3D"
 	title.add_theme_font_size_override("font_size", 64)
@@ -141,7 +149,24 @@ func _build_ui() -> void:
 	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(fade)
-	create_tween().tween_property(fade, "color:a", 0.0, 1.6)
+	# Açılış: siyah ekranda DAVİT BLACKSMİTH yazısı, sonra menüye geçiş
+	var intro := Label.new()
+	intro.text = "DAVİT BLACKSMİTH"
+	intro.add_theme_font_size_override("font_size", 64)
+	intro.add_theme_color_override("font_color", Color(1.0, 0.82, 0.3))
+	intro.add_theme_color_override("font_outline_color", Color(0.25, 0.12, 0.0))
+	intro.add_theme_constant_override("outline_size", 12)
+	intro.set_anchors_preset(Control.PRESET_FULL_RECT)
+	intro.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	intro.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	intro.modulate.a = 0.0
+	intro.name = "Intro"
+	root.add_child(intro)
+	var tw := create_tween()
+	tw.tween_property(intro, "modulate:a", 1.0, 0.8)
+	tw.tween_interval(1.4)
+	tw.tween_property(intro, "modulate:a", 0.0, 0.6)
+	tw.tween_property(fade, "color:a", 0.0, 1.4)
 
 
 func _btn(parent: Control, text: String, cb: Callable) -> Button:

@@ -44,6 +44,31 @@ func _ready() -> void:
 	_mesh(head, _cyl(0.5, 0.5, 0.04), hat, Vector3(0, 0.2, 0))
 	_mesh(head, _cyl(0.24, 0.3, 0.26), hat, Vector3(0, 0.34, 0))
 	_mesh(head, _cyl(0.305, 0.305, 0.06), World.mat(Color(0.4, 0.25, 0.1)), Vector3(0, 0.25, 0))
+	# Şapka yazısı: önde ve arkada (arkadan bakan kamerada da okunur)
+	for back in [false, true]:
+		var tag := Label3D.new()
+		tag.text = "DAVİD"
+		tag.font_size = 64
+		tag.pixel_size = 0.0022
+		tag.outline_size = 10
+		tag.modulate = Color(1.0, 0.85, 0.2)
+		tag.outline_modulate = Color(0.25, 0.12, 0.0)
+		tag.position = Vector3(0, 0.36, 0.29 if back else -0.29)
+		tag.rotation.y = 0.0 if back else PI
+		tag.name = "HatTag"
+		head.add_child(tag)
+	# Şapkanın tepesinde (üstten bakan tarama kamerasından okunur)
+	var top := Label3D.new()
+	top.text = "DAVİD"
+	top.font_size = 64
+	top.pixel_size = 0.0028
+	top.outline_size = 10
+	top.modulate = Color(1.0, 0.85, 0.2)
+	top.outline_modulate = Color(0.25, 0.12, 0.0)
+	top.position = Vector3(0, 0.475, 0)
+	top.rotation.x = -PI / 2
+	top.name = "HatTop"
+	head.add_child(top)
 	# Kollar (omuzdan döner)
 	arm_l = _limb(Vector3(-0.38, 1.2, 0), shirt, skin, 0.09)
 	arm_r = _limb(Vector3(0.38, 1.2, 0), shirt, skin, 0.09)
