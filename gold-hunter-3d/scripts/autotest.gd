@@ -211,6 +211,7 @@ func run(main) -> void:
 	check("Modül Sv2: 9/11/13 seçenekleri açık", GameState.scan_sizes() == [9, 11, 13])
 	m.ui.close_all()
 	await lab_tests(gs)
+	await quest_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -316,6 +317,47 @@ func run(main) -> void:
 
 
 # ================= FAZ 3 TESTLERİ =================
+func quest_tests() -> void:
+	var q: QuestEngine = m.quest
+	for meth in ["caesar", "atbash", "number"]:
+		var pl := "KARARGAHTAN GÜNEYDOĞU YÖNÜNE OTUZ İKİ ADIM"
+		check("Şifre gidiş-dönüş: %s" % meth, QuestEngine.decode(QuestEngine.encode(pl, meth, 11), meth, 11) == pl)
+	GameState.adventure = {}
+	q.ensure()
+	var a: Dictionary = GameState.adventure
+	var t = q.target()
+	check("Macera: gerçek, bulunmamış hedef seçildi", t != null and not t["found"] and Npcs.VALUABLE.has(t["type"]), a.get("plain", ""))
+	var hq := Vehicles.HQ_POS
+	check("İpucu gerçek konumu gösterir", int(a["steps"]) == int(round(Vector2(t["x"] - hq.x, t["z"] - hq.y).length())))
+	check("Yanlış çözüm reddedilir", not q.try_solve("caesar", int(a["shift"]) + 1 if a["method"] != "atbash" else 0) or a["method"] == "number")
+	check("Doğru çözüm kabul edilir", q.try_solve(a["method"], int(a["shift"])) and int(a["step"]) == 1)
+	m.ui.career_tab = "adv"
+	m.ui.open_quests()
+	await frames(2)
+	var has_map := false
+	for c in m.ui.quest_list.get_children():
+		if c is OldMap:
+			has_map = true
+	check("Eski harita gösterildi", has_map)
+	m.ui.close_all()
+	q.tick(0.5, Vector3(t["x"] + 30, 0, t["z"]))
+	check("Uzakta adım ilerlemez", int(a["step"]) == 1)
+	q.tick(0.5, Vector3(t["x"] + 2, 0, t["z"]))
+	check("Haritadaki yere varınca karar adımı", int(a["step"]) == 2)
+	q.choose("secret")
+	q.tick(QuestEngine.SECRET_TIME + 1.0, Vector3(t["x"], 0, t["z"]))
+	check("Gizli seçimde süre dolunca rakip kapar, yeni zincir", t["found"] and GameState.adv_chain == 1 and int(GameState.adventure.get("id", -1)) != int(t["id"]))
+	var a2: Dictionary = GameState.adventure
+	var t2 = q.target()
+	q.try_solve(a2["method"], int(a2["shift"]))
+	a2["step"] = 2
+	q.choose("report")
+	var m0 := GameState.money
+	m._on_found(t2)
+	check("Zincir tamamlanınca ödül + tekrar yok", GameState.money > m0 and GameState.adv_used.has(int(t2["id"])) and GameState.adv_chain == 2 \
+		and int(GameState.adventure.get("id", -1)) not in GameState.adv_used)
+
+
 func lab_tests(gs: Gradiometer) -> void:
 	m.ui.open_lab()
 	await frames(3)

@@ -81,6 +81,8 @@ var career_tab := "quests"
 var _an4d_t := 0.0
 var an4d := false
 var lab: LabPanel
+var adv_method := "caesar"
+var adv_shift := 0
 
 
 func _ready() -> void:
@@ -899,13 +901,17 @@ func open_quests() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 8)
 	quest_list.add_child(tabs)
-	for tb in [["quests", "Görevler"], ["story", "Hikâye"], ["skills", "Yetenekler"], ["ach", "Başarımlar"], ["map", "Keşif"]]:
+	for tb in [["quests", "Görevler"], ["adv", "Macera"], ["story", "Hikâye"], ["skills", "Yetenekler"], ["ach", "Başarımlar"], ["map", "Keşif"]]:
 		var tv: String = tb[0]
 		var b := _btn(tabs, tb[1], func():
 			career_tab = tv
 			open_quests(), Vector2(130, 50))
 		b.toggle_mode = true
 		b.button_pressed = career_tab == tv
+	if career_tab == "adv":
+		_adventure_tab()
+		quest_panel.visible = true
+		return
 	if career_tab != "quests":
 		_career_tab()
 		quest_panel.visible = true
@@ -1316,3 +1322,71 @@ func open_lab() -> void:
 		return
 	close_all()
 	lab.open(sc)
+
+
+func _adventure_tab() -> void:
+	main.quest.ensure()
+	var a: Dictionary = GameState.adventure
+	if a.is_empty():
+		_label(quest_list, "Bölgede çözülmemiş iz kalmadı. Yeni hedefler için bölgeyi sıfırla ya da başka bölgeye geç.", 18)
+		return
+	_label(quest_list, a["title"], 22, Color(1, 0.85, 0.4))
+	_label(quest_list, "Tamamlanan bölüm: %d" % GameState.adv_chain, 16, Color(0.8, 0.8, 0.8))
+	var step := int(a["step"])
+	var names := ["1 Şifreli mektup", "2 Eski harita", "3 Karar", "4 Kazı"]
+	var sl := ""
+	for i in 4:
+		sl += ("✔ " if i < step else ("▶ " if i == step else "· ")) + names[i] + "   "
+	_label(quest_list, sl, 16)
+	if step == 0:
+		_label(quest_list, "\"%s\" — %s\nAltında şifreli bir satır var:" % [a["opening"], a["sender"]], 17, Color(0.9, 0.85, 0.7))
+		_label(quest_list, a["cipher"], 20, Color(1, 0.6, 0.3))
+		_label(quest_list, "Çözüm yöntemi:", 16, Color(0.7, 0.9, 1))
+		var mh := HBoxContainer.new()
+		quest_list.add_child(mh)
+		for mm in [["caesar", "Kaydırma"], ["atbash", "Ayna (A↔Z)"], ["number", "Sayı → Harf"]]:
+			var mv: String = mm[0]
+			var b := _btn(mh, mm[1], func():
+				adv_method = mv
+				open_quests(), Vector2(150, 50))
+			b.toggle_mode = true
+			b.button_pressed = adv_method == mv
+		if adv_method == "caesar":
+			var sh := HBoxContainer.new()
+			quest_list.add_child(sh)
+			_btn(sh, "◀", func():
+				adv_shift = posmod(adv_shift - 1, QuestEngine.ALPHA.length())
+				open_quests(), Vector2(70, 50))
+			_label(sh, "  kaydırma %d  " % adv_shift, 18)
+			_btn(sh, "▶", func():
+				adv_shift = posmod(adv_shift + 1, QuestEngine.ALPHA.length())
+				open_quests(), Vector2(70, 50))
+		_label(quest_list, "Okunan: " + QuestEngine.decode(a["cipher"], adv_method, adv_shift), 19, Color(0.6, 1, 0.6))
+		_label(quest_list, "Alfabe: " + QuestEngine.ALPHA, 14, Color(0.7, 0.7, 0.7))
+		_btn(quest_list, "Çözdüm!", func():
+			if main.quest.try_solve(adv_method, adv_shift):
+				toast("Şifre çözüldü! Eski harita açıldı. +60 XP")
+				main.play_chime()
+			else:
+				toast("Metin anlamlı değil, tekrar dene.")
+			open_quests())
+	if step >= 1:
+		_label(quest_list, "Çözülen ipucu: " + a["plain"], 17, Color(0.6, 1, 0.6))
+		var om := OldMap.new()
+		om.adv = a
+		quest_list.add_child(om)
+	if step == 1:
+		_label(quest_list, "Haritadaki X'e git (karargâh güneybatıda, minimapte kare). Yaklaşınca sonraki adım açılır.", 16)
+	elif step == 2:
+		_label(quest_list, "Yeri buldun. Ne yapacaksın?", 18, Color(1, 0.85, 0.4))
+		_btn(quest_list, "Profesöre bildir (+150 XP, normal ödül, süre yok)", func():
+			main.quest.choose("report")
+			open_quests())
+		_btn(quest_list, "Gizli tut (×1.6 Akçe, %d sn içinde kazmazsan rakip kapar)" % int(QuestEngine.SECRET_TIME), func():
+			main.quest.choose("secret")
+			open_quests())
+	elif step == 3:
+		var tx := "Hedefi dedektörle bul ve kaz."
+		if a["choice"] == "secret":
+			tx += "  Kalan süre: %d sn" % int(a["timer"])
+		_label(quest_list, tx, 17, Color(1, 0.7, 0.5))

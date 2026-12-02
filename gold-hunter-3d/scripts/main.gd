@@ -38,6 +38,8 @@ var _pool_i := 0
 var _tester: AutoTest
 var npcs: Npcs
 var vehicles: Vehicles
+var quest: QuestEngine
+var _quest_t := 0.0
 var reverb: AudioEffectReverb
 var _fog_t := 0.0
 var _region_t := 0
@@ -89,6 +91,7 @@ func _ready() -> void:
 	npcs.name = "Npcs"
 	add_child(npcs)
 	npcs.setup(self)
+	quest = QuestEngine.new(self)
 	vehicles = Vehicles.new()
 	vehicles.name = "Vehicles"
 	add_child(vehicles)
@@ -295,6 +298,13 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	vib_cd -= delta
+	_quest_t += delta
+	if _quest_t >= 0.5 and quest != null and not in_cave:
+		var qm := quest.tick(_quest_t, player.global_position)
+		_quest_t = 0.0
+		if qm != "":
+			ui.toast(qm, 5.0)
+			play_chime()
 	var s := 0.0
 	cur_target = null
 	if detector_on and not in_cave and scanning == null and not player.driving and GameState.battery > 0.0:
@@ -440,6 +450,9 @@ func _on_found(t: Dictionary) -> void:
 	t["found"] = true
 	GameState.found_ids.append(int(t["id"]))
 	npcs.on_player_found(t)
+	var am := quest.on_found(t)
+	if am != "":
+		ui.toast(am, 4.5)
 	if GameState.side_quest.get("id", -1) == int(t["id"]):
 		var sq: Dictionary = GameState.side_quest
 		GameState.side_quest = {}

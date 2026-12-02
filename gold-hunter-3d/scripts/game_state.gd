@@ -162,7 +162,10 @@ var side_quest := {}            # {target_id, text, money, xp}
 var earned_total := 0
 var rubble_cleared := false
 var region_rewards: Array = []
-var saved_scans: Array = []      # laboratuvarda kaydedilen taramalar (en çok 8)
+var saved_scans: Array = []
+var adventure := {}             # aktif macera zinciri (QuestEngine)
+var adv_chain := 0
+var adv_used: Array = []      # laboratuvarda kaydedilen taramalar (en çok 8)
 var rubble_hits := 0
 
 var settings := {"quality": 1, "fps": 60, "sens": 1.0, "volume": 0.8, "dynres": true, "autoq": true}
@@ -714,7 +717,7 @@ func save_game() -> void:
 		"set_rewards": set_rewards, "explored": Marshalls.raw_to_base64(explored.compress(FileAccess.COMPRESSION_DEFLATE)) if explored.size() > 0 else "",
 		"story_step": story_step, "hint_targets": hint_targets, "legend_map": legend_map, "rival_taken": rival_taken,
 		"beat_rivals": beat_rivals, "camp": camp, "atv_pos": atv_pos, "side_quest": side_quest, "earned_total": earned_total,
-		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans,
+		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -813,6 +816,9 @@ func load_game() -> void:
 	rubble_hits = int(d.get("rubble_hits", 0))
 	region_rewards = d.get("region_rewards", [])
 	saved_scans = d.get("saved_scans", [])
+	adventure = d.get("adventure", {})
+	adv_chain = int(d.get("adv_chain", 0))
+	adv_used = d.get("adv_used", [])
 	if int(d.get("version", 1)) < 3:
 		earned_total = money
 	loaded = true
@@ -884,6 +890,9 @@ func reset_game() -> void:
 	rubble_hits = 0
 	region_rewards = []
 	saved_scans = []
+	adventure = {}
+	adv_chain = 0
+	adv_used = []
 	loaded = false
 	world = null
 	player = null
