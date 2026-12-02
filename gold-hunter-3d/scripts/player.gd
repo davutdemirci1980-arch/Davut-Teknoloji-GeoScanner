@@ -16,6 +16,8 @@ var flashlight: SpotLight3D
 var shovel: Node3D
 var pickaxe: Node3D
 var gradiometer: Node3D
+var hero: Hero
+var third_person := false
 var yaw := 0.0
 var pitch := -0.35
 var joy := Vector2.ZERO
@@ -67,6 +69,9 @@ func _ready() -> void:
 	cam.add_child(flashlight)
 	_build_detector()
 	_build_tools()
+	hero = Hero.new()
+	hero.visible = false
+	add_child(hero)
 
 
 func _build_detector() -> void:
@@ -212,8 +217,17 @@ func swing(tool_name: String, on_hit: Callable) -> void:
 
 
 func show_gradiometer(v: bool) -> void:
-	gradiometer.visible = v
+	# Gradyometre taraması üçüncü şahıs kamerayla, Kâşif Kemal karakteriyle yapılır.
+	third_person = v
+	hero.visible = v
+	gradiometer.visible = false
 	detector.visible = not v and not underground
+	if v:
+		cam.position = Vector3(0.0, 2.6, 3.4)
+		cam.rotation = Vector3(-0.62, 0, 0)
+	else:
+		cam.position = Vector3.ZERO
+		cam.rotation = Vector3.ZERO
 
 
 func save_position() -> Dictionary:
@@ -273,7 +287,8 @@ func _physics_process(delta: float) -> void:
 	shake = maxf(0.0, shake - delta * 3.0)
 	var sh := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.04
 	head.position = Vector3(sin(_bob * 0.5) * 0.02 * speed_n, 1.62 + absf(sin(_bob)) * 0.045 * speed_n, 0) + sh
-	head.rotation.x = pitch
+	head.rotation.x = -0.15 if third_person else pitch
+	hero.speed = path_speed if not path.is_empty() else Vector2(velocity.x, velocity.z).length()
 	head.rotation.z = sin(_bob * 0.5) * 0.006 * speed_n
 	# Dedektör salınımı (sağ-sol tarama hareketi) ve hafif kalkma
 	detector.rotation.y = sin(_sway * 1.6) * _sweep_amp
@@ -286,6 +301,9 @@ func _path_step(delta: float) -> void:
 	# Tarama yürüyüşü kinematiktir: ağaç/kaya gibi engellere takılıp kalmaz.
 	velocity.x = 0
 	velocity.z = 0
+	if path_i >= path.size():
+		path = []
+		return
 	var target: Vector3 = path[path_i]
 	var to := Vector2(target.x - global_position.x, target.z - global_position.z)
 	var step := path_speed * delta

@@ -731,9 +731,9 @@ func open_shop() -> void:
 			"%s Menzil %.1f · Ayrım %%%d · Mineral filtresi %%%d" % [d["desc"], d["range"], int(d["disc"] * 100), int(d["mineral_rej"] * 100)],
 			txt, ok, func(): toast(GameState.buy(did)))
 	_section("Ekipman")
-	_shop_row("Gradyometre", "Izgara taraması ve 3D yeraltı analizi.", "Sahipsin" if GameState.has_gradiometer else "%d Akçe" % GameState.GRADIOMETER_PRICE,
+	_shop_row("Gradyometre", "Izgara taraması ve 3D yeraltı analizi.", "Ücretsiz ✔",
 		not GameState.has_gradiometer and GameState.money >= GameState.GRADIOMETER_PRICE, func(): toast(GameState.buy("gradiometer")))
-	_shop_row("Kazma", "Taşlı katmanda hızlı, ana kayada tek seçenek.", "Sahipsin" if GameState.has_pickaxe else "%d Akçe" % GameState.PICKAXE_PRICE,
+	_shop_row("Kazma", "Taşlı katmanda hızlı, ana kayada tek seçenek.", "Ücretsiz ✔",
 		not GameState.has_pickaxe and GameState.money >= GameState.PICKAXE_PRICE, func(): toast(GameState.buy("pickaxe")))
 	_shop_row("Enerji İçeceği", "+%d enerji (şu an %d/100)" % [int(GameState.ENERGY_DRINK["energy"]), int(GameState.energy)], "%d Akçe" % GameState.ENERGY_DRINK["price"],
 		GameState.money >= GameState.ENERGY_DRINK["price"] and GameState.energy < 99.0, func(): toast(GameState.buy("energy")))

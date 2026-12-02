@@ -155,11 +155,19 @@ func run(main) -> void:
 	var hall_c := World.RUIN_CENTER + Vector2(0, 14)
 	place(hall_c.x, hall_c.y + 2.0)
 	var ok: bool = m.start_grad_scan(9, "zigzag", 14.0)
-	check("Gradyometre başlar, cihaz elde görünür", ok and m.player.gradiometer.visible)
+	check("Gradyometre ücretsiz (yeni oyunda var)", GameState.GRADIOMETER_PRICE == 0 and GameState.has_pickaxe)
+	check("Tarama: Kâşif Kemal 3. şahıs kamerada görünür", ok and m.player.hero.visible and m.player.third_person and m.player.cam.position.z > 3.0)
+	await frames(20)
+	var y0: float = m.player.hero.body.position.y
+	var legs: float = m.player.hero.leg_l.rotation.x
+	check("Karakter zıplayarak yürür (animasyon)", absf(legs) > 0.05 or y0 > 0.01, "bacak=%.2f gövde=%.2f" % [legs, y0])
 	for i in 1200:
 		await m.get_tree().physics_frame
 		if m.scanning == null:
 			break
+	check("Tarama sonu sevinç zıplaması", m.player.hero.celebrating)
+	await m.get_tree().create_timer(1.8).timeout
+	check("Kamera birinci şahsa döner", not m.player.third_person and not m.player.hero.visible)
 	var gs: Gradiometer = m.last_scan
 	check("Zigzag tarama tamamlandı", gs != null and gs.complete and gs.samples == 81, "örnek=%d" % (gs.samples if gs else -1))
 	var has_void := false
@@ -192,6 +200,7 @@ func run(main) -> void:
 		await m.get_tree().physics_frame
 		if m.scanning == null:
 			break
+	await m.get_tree().create_timer(1.8).timeout
 	gs = m.last_scan
 	var has_metal := false
 	for c in gs.clusters:
@@ -358,23 +367,20 @@ func shots(main, dir: String) -> void:
 		m._dig_hit(p, 0.35, "pickaxe", World.layer_index(w.hole_depth_at(p.x, p.z)))
 	await snap(dir, "10_kazi_katman")
 	GameState.has_gradiometer = true
+	place(-6, -10, 0.3)
+	m.start_grad_scan(9, "zigzag", 2.0)
+	await m.get_tree().create_timer(2.6).timeout
+	await snap(dir, "11_gradyometre_tarama")
+	m.player.yaw += 0.0
+	m.cancel_grad_scan()
 	var hall_c := World.RUIN_CENTER + Vector2(0, 14)
 	place(hall_c.x, hall_c.y + 2.0)
-	m.start_grad_scan(9, "zigzag", 3.0)
-	await m.get_tree().create_timer(3.0).timeout
-	await snap(dir, "11_gradyometre_tarama")
-	m.player.path = m.player.path.slice(m.player.path.size() - 1)
+	m.start_grad_scan(9, "zigzag", 14.0)
 	for i in 1500:
 		await m.get_tree().physics_frame
 		if m.scanning == null:
 			break
-	if m.last_scan == null:
-		m.cancel_grad_scan()
-		m.start_grad_scan(9, "zigzag", 14.0)
-		for i in 1500:
-			await m.get_tree().physics_frame
-			if m.scanning == null:
-				break
+	await m.get_tree().create_timer(1.8).timeout
 	m.ui.open_analysis()
 	m.ui.an_view.set_mode("2d")
 	m.ui._an_refresh()

@@ -22,8 +22,8 @@ const DETECTORS := {
 	"dm3": {"name": "DeepMax 3", "range": 2.6, "disc": 0.92, "mineral_rej": 0.85, "price": 5000, "level": 5,
 		"desc": "Profesyonel derin arama cihazı. Hassas ayrım."},
 }
-const GRADIOMETER_PRICE := 600
-const PICKAXE_PRICE := 400
+const GRADIOMETER_PRICE := 0
+const PICKAXE_PRICE := 0
 const ENERGY_DRINK := {"price": 60, "energy": 50.0}
 
 const UPGRADES := {
@@ -70,8 +70,8 @@ var energy := MAX_ENERGY
 var durability := {"detector": 100.0, "shovel": 100.0, "pickaxe": 100.0, "gradiometer": 100.0}
 var owned_detectors: Array = ["gh1"]
 var detector := "gh1"
-var has_gradiometer := false
-var has_pickaxe := false
+var has_gradiometer := true
+var has_pickaxe := true
 var tool := "shovel"
 var collection: Array = []
 var daily_date := ""
@@ -122,7 +122,7 @@ func detector_range() -> float:
 	return r * (0.6 if durability["detector"] <= 0.0 else 1.0)
 
 func max_dig_depth() -> float:
-	return [1.2, 2.0, 2.8, 3.4][upgrades["shovel"]]
+	return [2.8, 3.0, 3.2, 3.4][upgrades["shovel"]]   # yeraltı odası/mağara ücretsiz erişilebilir
 
 func dig_step() -> float:
 	return [0.22, 0.3, 0.38, 0.46][upgrades["shovel"]]
@@ -405,8 +405,9 @@ func load_game() -> void:
 		owned_detectors.append("gh2")
 	if not DETECTORS.has(detector):
 		detector = "gh1"
-	has_gradiometer = bool(d.get("has_gradiometer", false))
-	has_pickaxe = bool(d.get("has_pickaxe", false))
+	# Gradyometre ve kazma artık herkese ücretsiz
+	has_gradiometer = true
+	has_pickaxe = true
 	tool = str(d.get("tool", "shovel"))
 	collection = d.get("collection", [])
 	daily_date = str(d.get("daily_date", ""))
@@ -449,8 +450,8 @@ func reset_game() -> void:
 	durability = {"detector": 100.0, "shovel": 100.0, "pickaxe": 100.0, "gradiometer": 100.0}
 	owned_detectors = ["gh1"]
 	detector = "gh1"
-	has_gradiometer = false
-	has_pickaxe = false
+	has_gradiometer = true
+	has_pickaxe = true
 	tool = "shovel"
 	collection = []
 	daily_date = ""

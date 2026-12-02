@@ -523,10 +523,10 @@ func cancel_grad_scan() -> void:
 func _finish_scan() -> void:
 	var g := scanning
 	scanning = null
-	player.frozen = false
-	player.show_gradiometer(false)
 	ui.progress_panel.visible = false
 	if g.samples < g.total_samples():
+		player.frozen = false
+		player.show_gradiometer(false)
 		return
 	g.finish(world)
 	last_scan = g
@@ -535,7 +535,13 @@ func _finish_scan() -> void:
 	GameState.progress("scan")
 	GameState.add_xp(25)
 	play_chime()
-	ui.open_analysis()
+	player.hero.celebrate()
+	ui.toast("Kâşif Kemal taramayı tamamladı!", 2.0)
+	await get_tree().create_timer(1.6).timeout
+	player.frozen = false
+	player.show_gradiometer(false)
+	if scanning == null:
+		ui.open_analysis()
 
 
 # --- Etkileşim ve yeraltı ---
