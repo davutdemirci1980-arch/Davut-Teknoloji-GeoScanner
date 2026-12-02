@@ -261,6 +261,13 @@ func show_gradiometer(v: bool) -> void:
 		cam.rotation = Vector3.ZERO
 
 
+## Birinci / üçüncü şahıs görünüm (tarama dışında oyuncu seçer)
+func toggle_view() -> void:
+	if not path.is_empty():
+		return
+	show_gradiometer(not third_person)
+
+
 func save_position() -> Dictionary:
 	return {"valid": not underground, "pos": global_position, "yaw": yaw}
 

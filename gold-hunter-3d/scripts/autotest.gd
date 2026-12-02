@@ -215,6 +215,7 @@ func run(main) -> void:
 	dig_tests()
 	await restore_tests()
 	await company_tests()
+	await photo_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -374,6 +375,42 @@ func drone_tests() -> void:
 		v._drone_step(0.05)
 	check("Drone eve iner (batarya bitmeden)", not v.flying and v.hud == null)
 	v.drone_mode = "camera"
+
+
+func photo_tests() -> void:
+	m.player.toggle_view()
+	check("3. şahıs görünüm: karakter görünür", m.player.third_person and m.player.hero.visible and m.player.cam.position.z > 3.0)
+	m.player.toggle_view()
+	check("1. şahsa dönüş", not m.player.third_person and not m.player.hero.visible)
+	var pm: PhotoMode = m.ui.photo
+	pm.enter()
+	await frames(2)
+	var hud_hidden := true
+	for c in m.ui.root.get_children():
+		if c != pm and c.visible:
+			hud_hidden = false
+	check("Fotoğraf modu: arayüz gizli, serbest kamera", pm.visible and hud_hidden and pm.cam.current and m.player.frozen)
+	var p0 := pm.cam.global_position
+	var mv := InputEventMouseButton.new()
+	mv.pressed = true
+	mv.button_index = MOUSE_BUTTON_LEFT
+	pm._gui_input(mv)
+	var dr := InputEventMouseMotion.new()
+	dr.relative = Vector2(120, 0)
+	pm._gui_input(dr)
+	pm._update_cam()
+	check("Sürükleyince kamera yörüngede döner", pm.cam.global_position.distance_to(p0) > 1.0)
+	pm.filter = 1
+	pm._apply_filter()
+	check("Sepya filtresi ortamı değiştirir", m.env.adjustment_enabled and m.env.adjustment_saturation == 0.0 and m.env.adjustment_color_correction != null)
+	var path: String = await pm.take()
+	if DisplayServer.get_name() == "headless":
+		check("Fotoğraf: başsız modda görüntü yok, çökmeden reddedilir", path == "")
+	else:
+		check("Fotoğraf PNG olarak kaydedildi", path != "" and FileAccess.file_exists(path), path)
+	pm.exit()
+	await frames(1)
+	check("Fotoğraf modundan çıkış: arayüz ve filtre geri", not pm.visible and m.ui.joystick.visible and not m.env.adjustment_enabled and m.player.cam.current and not m.player.frozen)
 
 
 func company_tests() -> void:
@@ -1319,4 +1356,14 @@ func shots4(main, dir: String) -> void:
 	m.vehicles.hud._t = 9.0
 	await snap(dir, "f4_09_drone_multispektral")
 	m.vehicles.stop_drone()
+	m.ui.photo.enter()
+	m.ui.photo.filter = 1
+	m.ui.photo._apply_filter()
+	m.ui.photo._fill()
+	await snap(dir, "f4_10_foto_modu")
+	var fp: String = await m.ui.photo.take()
+	print("[SHOT] foto kaydı: ", fp, " var=", FileAccess.file_exists(fp) if fp != "" else false)
+	m.ui.photo.exit()
+	m.player.toggle_view()
+	await snap(dir, "f4_11_ucuncu_sahis")
 	m.get_tree().quit()

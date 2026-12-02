@@ -82,6 +82,7 @@ var _an4d_t := 0.0
 var an4d := false
 var lab: LabPanel
 var restore: RestorePanel
+var photo: PhotoMode
 var adv_method := "caesar"
 var adv_shift := 0
 
@@ -130,6 +131,10 @@ func _ready() -> void:
 	restore.ui = self
 	root.add_child(restore)
 	touch_blockers.append(restore)
+	photo = PhotoMode.new()
+	photo.main = main
+	root.add_child(photo)
+	touch_blockers.append(photo)
 	GameState.money_changed.connect(_refresh_stats)
 	GameState.stats_changed.connect(_refresh_stats)
 	GameState.message.connect(func(t): toast(t, 4.0))
@@ -328,6 +333,8 @@ func _build_actions() -> void:
 	box.add_child(row3)
 	_btn(row3, "Cihaz", func(): open_device(), Vector2(76, 54))
 	light_btn = _btn(row3, "Işık", func(): cycle_light(), Vector2(70, 54))
+	_btn(row3, "1./3. Şahıs", func(): main.player.toggle_view(), Vector2(96, 54))
+	_btn(row3, "Foto", func(): photo.enter(), Vector2(66, 54))
 	drone_btn = _btn(row3, "Drone", func(): toast(main.vehicles.start_drone(), 4.0), Vector2(76, 54))
 
 
