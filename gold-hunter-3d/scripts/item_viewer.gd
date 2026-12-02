@@ -8,6 +8,8 @@ var pivot: Node3D
 var model: Node3D
 var spin := 0.8
 var dragging := false
+var brush_mode := false
+signal brushed(amount: float, pos: Vector2)
 
 
 func _ready() -> void:
@@ -76,13 +78,16 @@ func show_item(item: Dictionary) -> void:
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
-	if not dragging:
+	if not dragging and not brush_mode:
 		pivot.rotation.y += delta * spin
 
 
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch or e is InputEventMouseButton:
 		dragging = e.pressed
+		accept_event()
+	elif brush_mode and (e is InputEventScreenDrag or (e is InputEventMouseMotion and dragging)):
+		brushed.emit(e.relative.length(), e.position)
 		accept_event()
 	elif e is InputEventScreenDrag or (e is InputEventMouseMotion and dragging):
 		pivot.rotation.y += e.relative.x * 0.01

@@ -22,10 +22,10 @@ func _draw() -> void:
 		return
 	var f := get_theme_default_font()
 	var ink := Color(0.3, 0.18, 0.08)
-	var hq := Vector2(size.x * 0.5, size.y * 0.55)
+	var hq := Vector2(size.x * 0.5, size.y * 0.5)
 	var ang: float = TAU * int(adv["dir"]) / 8.0
 	var dir := Vector2(sin(ang), -cos(ang))
-	var len := minf(size.x, size.y) * 0.38
+	var len := minf(size.x, size.y) * 0.34
 	var x := hq + dir * len
 	var prev := hq
 	for i in range(1, 13):

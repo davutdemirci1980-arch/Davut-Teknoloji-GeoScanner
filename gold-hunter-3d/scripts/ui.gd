@@ -81,6 +81,7 @@ var career_tab := "quests"
 var _an4d_t := 0.0
 var an4d := false
 var lab: LabPanel
+var restore: RestorePanel
 var adv_method := "caesar"
 var adv_shift := 0
 
@@ -125,6 +126,10 @@ func _ready() -> void:
 	lab.main = main
 	root.add_child(lab)
 	touch_blockers.append(lab)
+	restore = RestorePanel.new()
+	restore.ui = self
+	root.add_child(restore)
+	touch_blockers.append(restore)
 	GameState.money_changed.connect(_refresh_stats)
 	GameState.stats_changed.connect(_refresh_stats)
 	GameState.message.connect(func(t): toast(t, 4.0))
@@ -636,6 +641,8 @@ func _modals() -> Array:
 		dev_panel, dialog_panel, camp_panel, hq_panel, inspect_panel]
 	if lab != null:
 		a.append(lab)
+	if restore != null:
+		a.append(restore)
 	return a
 
 
@@ -794,6 +801,10 @@ func open_inventory() -> void:
 			_label(h, "%s [%s]  —  %d Akçe" % [it["name"], Catalog.RARITY[rar], GameState.sell_price(int(it["value"]))], 18, col)
 			var idx := i
 			_btn(h, "İncele", func(): open_inspect(GameState.inventory[idx]), Vector2(96, 48))
+			if Restoration.needs(it):
+				_btn(h, "Restore", func():
+					close_all()
+					restore.open(idx), Vector2(100, 48))
 			_btn(h, "Sat", func():
 				var v := GameState.sell_item(idx)
 				toast("+%d Akçe" % v)

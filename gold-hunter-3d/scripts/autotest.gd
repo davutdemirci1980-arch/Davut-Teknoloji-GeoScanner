@@ -213,6 +213,7 @@ func run(main) -> void:
 	await lab_tests(gs)
 	await quest_tests()
 	dig_tests()
+	await restore_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -318,6 +319,65 @@ func run(main) -> void:
 
 
 # ================= FAZ 3 TESTLERİ =================
+func restore_tests() -> void:
+	GameState.inventory.clear()
+	GameState.add_item("Bakır Krallığı Bronz Kolyesi", 120, "eser", 0)
+	var it: Dictionary = GameState.inventory[-1]
+	var c: Dictionary = it["cond"]
+	check("Yeni buluntu kirli ve paslı (bronz)", float(c["dirt"]) == 1.0 and float(c["rust"]) > 0.3)
+	check("Kirli eşya restorasyon bekler", Restoration.needs(it))
+	m.ui.open_inventory()
+	await frames(1)
+	m.ui.restore.open(0)
+	await frames(2)
+	var rp: RestorePanel = m.ui.restore
+	check("Restorasyon paneli açıldı, model yüklendi", rp.visible and rp.viewer.model != null)
+	var mi: MeshInstance3D = rp.viewer.model.get_child(0)
+	var dirty_col: Color = mi.material_override.albedo_color
+	var ev := InputEventMouseButton.new()
+	ev.pressed = true
+	ev.button_index = MOUSE_BUTTON_LEFT
+	rp.viewer._gui_input(ev)
+	for i in 60:
+		var mv := InputEventMouseMotion.new()
+		mv.relative = Vector2(14, 3)
+		mv.position = Vector2(200, 150)
+		rp.viewer._gui_input(mv)
+	check("Fırçalama (sürükleme) kiri temizler ve renk değişir", float(c["dirt"]) < 0.1 and mi.material_override.albedo_color != dirty_col, "kir %.2f" % c["dirt"])
+	rp.stage = "rust"
+	rp._fill()
+	rp.chem_held = true
+	for i in 200:
+		rp._process(0.02)
+		if float(c["rust"]) <= 0.0:
+			break
+	rp.chem_held = false
+	check("Pas giderme (basılı tut) pası siler, patina korunur", float(c["rust"]) == 0.0 and float(c["over"]) < 0.6)
+	var v0 := int(it["value"])
+	var before_over := Restoration.new_value(it)
+	c["over"] = 1.0
+	check("Aşırı kimyasal değeri düşürür", Restoration.new_value(it) < before_over)
+	c["over"] = 0.0
+	# kırık parça birleştirme
+	var it2 := {"name": "Kızıl Kale Gümüş Tacı", "value": 500, "rarity": 1}
+	var rng := RandomNumberGenerator.new()
+	Restoration.init_condition(it2, rng)
+	it2["cond"]["frags"] = 1
+	it2["cond"]["angles"] = [70.0]
+	check("Yanlış açı reddedilir", not Restoration.try_place(it2, 0, 20.0))
+	check("Doğru açı oturur", Restoration.try_place(it2, 0, 72.0) and it2["cond"]["placed"] == [0])
+	rp.stage = "report"
+	rp._fill()
+	var rep := Restoration.report(it)
+	check("Uzman raporu: uygarlık + kalite + değer", "Bakır Krallığı" in rep and "Kalite puanı" in rep and "Tahmini değer" in rep)
+	var nv := Restoration.finalize(it)
+	check("Restorasyon değeri artırır, bir kez yapılır", nv > v0 and it["restored"] and not Restoration.needs(it), "%d → %d" % [v0, nv])
+	rp.close()
+	check("Panel kapanınca envantere dönülür", not rp.visible and m.ui.inv_panel.visible)
+	m.ui.close_all()
+	GameState.inventory.clear()
+
+
 func dig_tests() -> void:
 	var w: World = m.world
 	# Hacim korunumu: çukurdan çıkan toprak kenarda yığın olur (×1.25 kabarma)
@@ -1069,4 +1129,71 @@ func shots3(main, dir: String) -> void:
 	m.get_viewport().get_texture().get_image().save_png(dir.path_join("f3_22_yildirim.png"))
 	print("[SHOT] bitti")
 	GameState.reset_game()
+	m.get_tree().quit()
+
+
+func shots4(main, dir: String) -> void:
+	m = main
+	var w: World = m.world
+	m.npcs.set_physics_process(false)
+	m.ui.close_all()
+	m.ui.help_panel.visible = false
+	m.atmo.auto_time = false
+	GameState.time_of_day = 11.0
+	m.atmo._process(0.01)
+	DirAccess.make_dir_recursive_absolute(dir)
+	# kazı yığını + yeraltı suyu
+	var rp := Vector3.ZERO
+	for zz in range(-40, 40):
+		var d := World.river_dist(14.0, float(zz))
+		if d > 5.5 and d < 7.0:
+			rp = Vector3(14, 0, zz)
+			break
+	for i in 10:
+		w.dig(rp, 0.3, 2.4)
+	place(rp.x + 7.0, rp.z, PI / 2)
+	m.player.global_position.y += 1.5
+	m.player.pitch = -0.42
+	print("[SHOT] çukur derinliği %.2f m, su tablası %.2f m" % [w.hole_depth_at(rp.x, rp.z), w.water_table(rp.x, rp.z)])
+	await snap(dir, "f4_01_kazi_yigin_su")
+	# lab
+	var tk := first_of("kulce")
+	place(tk["x"], tk["z"] + 0.8 + 6 * 0.5 + 0.8)
+	GameState.upgrades["scanner"] = 2
+	m.start_grad_scan(13, "parallel", 14.0)
+	for i in 3000:
+		await m.get_tree().physics_frame
+		if m.scanning == null:
+			break
+	await m.get_tree().create_timer(1.8).timeout
+	m.ui.open_lab()
+	m.ui.lab.view.set_mode("iso")
+	m.ui.lab._fill()
+	await snap(dir, "f4_02_lab_iso")
+	m.ui.lab.view.pal = "rainbow"
+	m.ui.lab.view.set_mode("volume")
+	m.ui.lab._fill()
+	await snap(dir, "f4_03_lab_volume")
+	m.ui.lab.close()
+	# macera
+	GameState.adventure = {}
+	m.quest.ensure()
+	m.ui.career_tab = "adv"
+	m.ui.open_quests()
+	await snap(dir, "f4_04_macera_sifre")
+	var a: Dictionary = GameState.adventure
+	m.quest.try_solve(a["method"], int(a["shift"]))
+	m.ui.open_quests()
+	await snap(dir, "f4_05_macera_harita")
+	m.ui.close_all()
+	# restorasyon
+	GameState.add_item("Bakır Krallığı Bronz Taçı", 300, "eser", 0)
+	GameState.add_item("Kayıp Vadi Bronz Kolyesi", 120, "eser", 0)
+	m.ui.restore.open(GameState.inventory.size() - 1)
+	await snap(dir, "f4_06_restorasyon_kirli")
+	Restoration.brush(GameState.inventory[-1], 0.7)
+	Restoration.apply_look(m.ui.restore.viewer.model, GameState.inventory[-1])
+	m.ui.restore.stage = "report"
+	m.ui.restore._fill()
+	await snap(dir, "f4_07_restorasyon_rapor")
 	m.get_tree().quit()

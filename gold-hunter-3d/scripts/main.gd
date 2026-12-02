@@ -108,6 +108,9 @@ func _ready() -> void:
 		if a == "--autotest":
 			_tester = AutoTest.new()
 			_tester.run.call_deferred(self)
+		elif a.begins_with("--shots4="):
+			_tester = AutoTest.new()
+			_tester.shots4.call_deferred(self, a.substr(9))
 		elif a.begins_with("--shots3="):
 			_tester = AutoTest.new()
 			_tester.shots3.call_deferred(self, a.substr(9))

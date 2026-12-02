@@ -366,7 +366,12 @@ func add_item(item_name: String, value: int, kind := "", rarity := -1) -> void:
 	var c := Catalog.find(item_name)
 	if rarity < 0:
 		rarity = int(c["rarity"]) if not c.is_empty() else Catalog.rarity_for_value(value)
-	inventory.append({"name": item_name, "value": value, "kind": kind, "rarity": rarity})
+	var it := {"name": item_name, "value": value, "kind": kind, "rarity": rarity}
+	if value >= 20:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(item_name + str(total_found) + str(world_seed))
+		Restoration.init_condition(it, rng)
+	inventory.append(it)
 	total_found += 1
 	if rarity >= 1 and not achievements.has("ilk_bulus"):
 		unlock("ilk_bulus")

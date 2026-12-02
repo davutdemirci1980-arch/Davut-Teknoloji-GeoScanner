@@ -13,6 +13,7 @@ var _anim_t := 0.0
 
 
 func _ready() -> void:
+	get_viewport().size_changed.connect(func(): if visible: size = get_viewport_rect().size)
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.02, 0.03, 0.05, 0.98)
@@ -35,6 +36,8 @@ func _ready() -> void:
 
 
 func open(scan: Gradiometer) -> void:
+	position = Vector2.ZERO
+	size = get_viewport_rect().size
 	view.custom_minimum_size = Vector2(400, 300)
 	view.set_scan(scan)
 	if view.mode == "2d":
