@@ -1367,6 +1367,9 @@ func _adventure_tab() -> void:
 	if step == 0:
 		_label(quest_list, "\"%s\" — %s\nAltında şifreli bir satır var:" % [a["opening"], a["sender"]], 17, Color(0.9, 0.85, 0.7))
 		_label(quest_list, a["cipher"], 20, Color(1, 0.6, 0.3))
+		if main.audio.narration_available() and GameState.settings.get("narration", false):
+			var op: String = a["opening"] + " " + a["sender"]
+			_btn(quest_list, "Mektubu sesli oku", func(): main.audio.narrate(op))
 		_label(quest_list, "Çözüm yöntemi:", 16, Color(0.7, 0.9, 1))
 		var mh := HBoxContainer.new()
 		quest_list.add_child(mh)

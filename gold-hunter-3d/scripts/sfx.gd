@@ -247,3 +247,49 @@ static func thunder() -> AudioStreamWAV:
 		var env := (1.0 - exp(-t * 30.0)) * exp(-t * 1.1) * (0.7 + 0.3 * sin(t * 7.0))
 		s[i] = lp2 * env * 9.0
 	return make_wav(s)
+
+
+## Yüzeye göre ayak sesi: grass (yumuşak hışırtı), sand (uzun kumlu sürtünme), gravel (çıtırtılı),
+## stone (sert tık + yankı), water (şıpırtı)
+static func step(surface: String, variant: int) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(surface) + variant * 7
+	var dur: float = {"grass": 0.16, "sand": 0.22, "gravel": 0.18, "stone": 0.12, "water": 0.28}[surface]
+	var n := int(RATE * dur)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var nz := rng.randf_range(-1, 1)
+		var v := 0.0
+		match surface:
+			"grass":
+				lp = lerpf(lp, nz, 0.25)
+				v = lp * exp(-t * 28.0) * 0.6
+			"sand":
+				lp = lerpf(lp, nz, 0.12)
+				v = lp * sin(PI * t / dur) * 0.55
+			"gravel":
+				lp = lerpf(lp, nz, 0.6)
+				v = lp * exp(-t * 18.0) * (0.5 + 0.5 * float(rng.randf() < 0.08)) * 0.8
+			"stone":
+				v = (sin(TAU * 180.0 * t) * 0.5 + nz * 0.5) * exp(-t * 55.0) * 0.8
+			"water":
+				lp = lerpf(lp, nz, 0.35)
+				v = (lp * 0.5 + sin(TAU * (600.0 - t * 1500.0) * t) * 0.2) * exp(-t * 12.0)
+		s[i] = v
+	return make_wav(s)
+
+
+## Dinamik müziğin gerilim katmanı: alçak, nabız gibi atan drone (döngü)
+static func tension() -> AudioStreamWAV:
+	var dur := 8.0
+	var n := int(RATE * dur)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var pulse := 0.55 + 0.45 * pow(absf(sin(PI * t * 1.0)), 6.0)
+		s[i] = (sin(TAU * 73.42 * t) * 0.2 + sin(TAU * 110.0 * t) * 0.08 + sin(TAU * 146.83 * t + sin(t) * 2.0) * 0.05) * pulse
+	return make_wav(s, true)

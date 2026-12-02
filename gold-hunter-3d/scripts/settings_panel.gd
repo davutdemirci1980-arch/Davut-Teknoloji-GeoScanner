@@ -16,6 +16,9 @@ func _ready() -> void:
 	_row("Otomatik grafik optimizasyonu", "autoq", [[true, "Açık"], [false, "Kapalı"]])
 	_slider("Bakış hassasiyeti", "sens", 0.3, 2.5)
 	_slider("Ses düzeyi", "volume", 0.0, 1.0)
+	_row("Dinamik müzik", "music", [[true, "Açık"], [false, "Kapalı"]])
+	_row("Türkçe sesli anlatım (cihazın metin okuma sesi)", "narration", [[true, "Açık"], [false, "Kapalı"]])
+	_row("Öğretici ipuçları", "tutorial", [[true, "Açık"], [false, "Kapalı"]])
 	_refresh()
 
 

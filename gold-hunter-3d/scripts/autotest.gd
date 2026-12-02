@@ -216,6 +216,7 @@ func run(main) -> void:
 	await restore_tests()
 	await company_tests()
 	await photo_tests()
+	await audio_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -375,6 +376,58 @@ func drone_tests() -> void:
 		v._drone_step(0.05)
 	check("Drone eve iner (batarya bitmeden)", not v.flying and v.hud == null)
 	v.drone_mode = "camera"
+
+
+func audio_tests() -> void:
+	var a: AudioDirector = m.audio
+	var w: World = m.world
+	check("Ayak sesi: çölde kum", a.surface_at(Vector3(World.DESERT.x, 0, World.DESERT.y)) == "sand")
+	check("Ayak sesi: harabede çakıl", a.surface_at(Vector3(World.RUIN_CENTER.x + 3, 0, World.RUIN_CENTER.y)) == "gravel")
+	var rz := 0.0
+	for zz in range(-40, 40):
+		if World.river_dist(0.0, float(zz)) < 2.0:
+			rz = zz
+			break
+	check("Ayak sesi: akarsuda su", a.surface_at(Vector3(0, 0, rz)) == "water")
+	check("Ayak sesi: çayırda çimen", a.surface_at(Vector3(-30, 0, -40)) in ["grass", "gravel"])
+	var differ := true
+	var b0: PackedByteArray = a.steps["grass"][0].data
+	for sf in ["sand", "gravel", "stone", "water"]:
+		if a.steps[sf][0].data == b0:
+			differ = false
+	check("Her yüzeyin sesi farklı", differ)
+	place(World.DESERT.x, World.DESERT.y)
+	m.player.velocity = Vector3(3, 0, 0)
+	a._step_acc = 1.34
+	for i in 3:
+		await m.get_tree().physics_frame
+	m.player.velocity = Vector3(3, 0, 0)
+	a._process(0.1)
+	check("Yürürken adım sesi çalar (konumsal 3D)", a.last_surface == "sand" and a.step_player is AudioStreamPlayer3D, a.last_surface)
+	m.player.velocity = Vector3.ZERO
+	# dinamik müzik
+	m.cur_signal = 0.0
+	GameState.time_of_day = 12.0
+	place(-30, -40)
+	for i in 60:
+		a._process(0.1)
+	var calm_t := a.tension.volume_db
+	m.cur_signal = 1.0
+	for i in 60:
+		a._process(0.1)
+	check("Dinamik müzik: güçlü sinyalde gerilim katmanı yükselir, tema kısılır", a.tension.volume_db > calm_t + 10.0 and a.music.volume_db < a.music_target + 0.5,
+		"%.1f → %.1f dB" % [calm_t, a.tension.volume_db])
+	m.cur_signal = 0.0
+	GameState.settings["music"] = false
+	for i in 120:
+		a._process(0.1)
+	check("Müzik kapatılabilir", a.music.volume_db <= -79.0 and a.tension.volume_db <= -79.0)
+	GameState.settings["music"] = true
+	check("Rakip kazısı için 3D ses kaynağı", a.rival_players.size() >= 1 or m.npcs.list.filter(func(r): return r["kind"] == "rival").size() == 0)
+	GameState.settings["narration"] = true
+	var spoke := a.narrate("Deneme")
+	check("Anlatım: Türkçe ses yoksa sessizce atlanır", spoke == a.narration_available())
+	GameState.settings["narration"] = false
 
 
 func photo_tests() -> void:

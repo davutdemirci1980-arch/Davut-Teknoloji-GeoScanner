@@ -39,6 +39,7 @@ var _tester: AutoTest
 var npcs: Npcs
 var vehicles: Vehicles
 var quest: QuestEngine
+var audio: AudioDirector
 var _quest_t := 0.0
 var _mud_warned := false
 var reverb: AudioEffectReverb
@@ -93,6 +94,9 @@ func _ready() -> void:
 	add_child(npcs)
 	npcs.setup(self)
 	quest = QuestEngine.new(self)
+	audio = AudioDirector.new()
+	audio.main = self
+	add_child(audio)
 	vehicles = Vehicles.new()
 	vehicles.name = "Vehicles"
 	add_child(vehicles)

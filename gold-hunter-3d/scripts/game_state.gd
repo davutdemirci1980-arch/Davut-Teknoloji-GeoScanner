@@ -173,7 +173,7 @@ var drone_pois: Array = []      # [[x, z, tür]] drone ile işaretlenen ilgi nok
 var company := {}               # Company modülü durumu
 var rubble_hits := 0
 
-var settings := {"quality": 1, "fps": 60, "sens": 1.0, "volume": 0.8, "dynres": true, "autoq": true}
+var settings := {"quality": 1, "fps": 60, "sens": 1.0, "volume": 0.8, "dynres": true, "autoq": true, "music": true, "narration": false, "tutorial": true}
 
 var world = null
 var player = null
