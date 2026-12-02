@@ -319,6 +319,62 @@ func run(main) -> void:
 
 
 # ================= FAZ 3 TESTLERİ =================
+func drone_tests() -> void:
+	var v: Vehicles = m.vehicles
+	var w: World = m.world
+	var t0 := v.drone_time()
+	GameState.money += 10000
+	check("Drone paketi yükseltmesi: batarya ve hız artar", GameState.buy_upgrade("drone") and GameState.buy_upgrade("drone") and v.drone_time() > t0 and v.drone_speed() > 14.0)
+	v.start_drone()
+	await frames(2)
+	check("Drone HUD açıldı (canlı kamera + batarya)", v.hud != null and "Batarya" in v.hud.info.text)
+	# Termal: oda boşluğu üstü ile çevresi farklı
+	var rc := World.RUIN_CENTER
+	for vd in w.voids:
+		var cc: Vector3 = vd["aabb"].get_center()
+		if w.hole_depth_at(cc.x, cc.z) < 0.01 and w.volume_value(Vector3(cc.x, w.height_at(cc.x, cc.z) - 0.6, cc.z)) < -0.3:
+			rc = Vector2(cc.x, cc.z)
+			break
+	check("Test noktası kazılmamış gömülü boşluk", w.hole_depth_at(rc.x, rc.y) < 0.01, str(rc))
+	var room_t := DroneSensor.sample(w, "thermal", rc.x, rc.y, 13.0, [])
+	var open_t := DroneSensor.sample(w, "thermal", rc.x + 25.0, rc.y + 25.0, 13.0, [])
+	var night_room := DroneSensor.sample(w, "thermal", rc.x, rc.y, 2.0, [])
+	var night_open := DroneSensor.sample(w, "thermal", rc.x + 25.0, rc.y + 25.0, 2.0, [])
+	check("Termal: gömülü oda gündüz serin, gece ılık", room_t < open_t and night_room > night_open, "gündüz %.2f/%.2f gece %.2f/%.2f" % [room_t, open_t, night_room, night_open])
+	check("Termal: canlılar sıcak görünür", DroneSensor.sample(w, "thermal", 0, 0, 13.0, [Vector2(0, 0)]) > 0.85)
+	var ndvi_room := DroneSensor.sample(w, "multi", rc.x, rc.y, 13.0, [])
+	var ndvi_open := DroneSensor.sample(w, "multi", rc.x + 25.0, rc.y + 25.0, 13.0, [])
+	check("Multispektral: gömülü yapı üstünde bitki stresi", ndvi_room < ndvi_open - 0.1, "%.2f / %.2f" % [ndvi_room, ndvi_open])
+	v.drone_mode = "thermal"
+	v.drone.global_position = Vector3(rc.x, 40, rc.y)
+	var r := DroneSensor.render(w, "thermal", rc, 13.0, [])
+	check("Termal görüntü + ilgi noktası adayı", r["img"].get_width() == DroneSensor.RES and r["pois"].size() > 0, "%d aday" % r["pois"].size())
+	v.hud.pois = r["pois"]
+	var np := GameState.drone_pois.size()
+	v.hud._mark()
+	check("İlgi noktaları haritaya işlenir", GameState.drone_pois.size() > np)
+	var ok_poi := false
+	for q in GameState.drone_pois:
+		if Vector2(q[0], q[1]).distance_to(rc) < 14.0:
+			ok_poi = true
+	check("İşaretlenen nokta gerçek gömülü yapının üstünde", ok_poi)
+	v.hud._process(0.6)
+	check("Algılayıcı görüntüsü ekranda", v.hud.sensor.visible and v.hud.sensor.texture != null)
+	v.drone_mode = "camera"
+	# Otomatik eve dönüş
+	var home: Vector3 = m.player.global_position
+	v.drone.global_position = Vector3(home.x + 40.0, 40.0, home.z)
+	v.drone_left = 40.0 / v.drone_speed() + 3.0
+	v._drone_step(0.1)
+	check("Batarya azalınca otomatik eve dönüş başlar", v.returning)
+	for i in 400:
+		if not v.flying:
+			break
+		v._drone_step(0.05)
+	check("Drone eve iner (batarya bitmeden)", not v.flying and v.hud == null)
+	v.drone_mode = "camera"
+
+
 func restore_tests() -> void:
 	GameState.inventory.clear()
 	GameState.add_item("Bakır Krallığı Bronz Kolyesi", 120, "eser", 0)
@@ -726,6 +782,7 @@ func phase3() -> void:
 	var ex1 := GameState.explored_ratio()
 	m.vehicles.stop_drone()
 	check("F3 Drone haritanın gizli bölümlerini açar", ex1 > ex0 and not m.vehicles.flying and m.player.cam.current, "%.1f%% → %.1f%%" % [ex0 * 100, ex1 * 100])
+	await drone_tests()
 	# Merkez, müze, açık artırma
 	var r1 := GameState.buy_hq()
 	m.vehicles._build_hq()
@@ -1196,4 +1253,21 @@ func shots4(main, dir: String) -> void:
 	m.ui.restore.stage = "report"
 	m.ui.restore._fill()
 	await snap(dir, "f4_07_restorasyon_rapor")
+	m.ui.restore.close()
+	m.ui.close_all()
+	GameState.add_money(9000)
+	GameState.xp = GameState.xp_for(8)
+	GameState.buy_equipment("drone")
+	GameState.upgrades["drone"] = 2
+	place(World.RUIN_CENTER.x + 6.0, World.RUIN_CENTER.y + 6.0)
+	m.vehicles.start_drone()
+	m.vehicles.drone.global_position = Vector3(World.RUIN_CENTER.x, 40, World.RUIN_CENTER.y + 4.0)
+	m.vehicles.drone_mode = "thermal"
+	m.vehicles.hud._modes()
+	await snap(dir, "f4_08_drone_termal")
+	m.vehicles.drone_mode = "multi"
+	m.vehicles.hud._modes()
+	m.vehicles.hud._t = 9.0
+	await snap(dir, "f4_09_drone_multispektral")
+	m.vehicles.stop_drone()
 	m.get_tree().quit()

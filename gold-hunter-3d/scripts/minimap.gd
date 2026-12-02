@@ -79,6 +79,11 @@ func _draw() -> void:
 		if GameState.side_quest.get("id", -1) == id:
 			var off2 := Vector2(cos(id * 0.9), sin(id * 1.1)) * 3.0
 			draw_arc(_w2m(Vector2(t["x"], t["z"]) + off2, c), 6.0 * sc, 0, TAU, 24, Color(0.4, 0.75, 1.0, 0.95), 2.0)
+	for q in GameState.drone_pois:
+		var mq := _w2m(Vector2(q[0], q[1]), c)
+		if Rect2(Vector2.ZERO, size).has_point(mq):
+			var pc := Color(1.0, 0.45, 0.1) if q[2] == "thermal" else Color(0.7, 1.0, 0.2)
+			draw_rect(Rect2(mq - Vector2(4, 4), Vector2(8, 8)), pc, false, 2.0)
 	if main != null and main.npcs != null:
 		for n in main.npcs.list:
 			var p: Vector3 = n["node"].global_position

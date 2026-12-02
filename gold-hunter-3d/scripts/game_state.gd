@@ -83,6 +83,7 @@ const ENERGY_DRINK := {"price": 60, "energy": 50.0}
 const UPGRADES := {
 	"shovel": {"name": "Kazı Küreği", "desc": "Daha hızlı ve daha derin kazı", "prices": [300, 1000, 2500]},
 	"scanner": {"name": "Gradyometre Modülü", "desc": "11×11 / 13×13 tarama, daha az parazit", "prices": [350, 1100, 2800]},
+	"drone": {"name": "Drone Paketi", "desc": "Sv1 termal kamera · Sv2 multispektral · Sv3 uzun batarya. Her seviye batarya ve hız artırır.", "prices": [900, 2200, 4500]},
 }
 
 const COLLECTIBLES := ["Antik Mühür", "Bronz Fibula", "Pişmiş Toprak Kandil", "Gümüş Muska",
@@ -107,7 +108,7 @@ const SPECIAL_QUESTS := {
 
 var money := 0
 var inventory: Array = []
-var upgrades := {"shovel": 0, "scanner": 0}
+var upgrades := {"shovel": 0, "scanner": 0, "drone": 0}
 var found_ids: Array = []
 var opened_chests: Array = []
 var chamber_open := false
@@ -167,7 +168,8 @@ var region_rewards: Array = []
 var saved_scans: Array = []
 var adventure := {}             # aktif macera zinciri (QuestEngine)
 var adv_chain := 0
-var adv_used: Array = []      # laboratuvarda kaydedilen taramalar (en çok 8)
+var adv_used: Array = []
+var drone_pois: Array = []      # [[x, z, tür]] drone ile işaretlenen ilgi noktaları      # laboratuvarda kaydedilen taramalar (en çok 8)
 var rubble_hits := 0
 
 var settings := {"quality": 1, "fps": 60, "sens": 1.0, "volume": 0.8, "dynres": true, "autoq": true}
@@ -724,7 +726,7 @@ func save_game() -> void:
 		"set_rewards": set_rewards, "explored": Marshalls.raw_to_base64(explored.compress(FileAccess.COMPRESSION_DEFLATE)) if explored.size() > 0 else "",
 		"story_step": story_step, "hint_targets": hint_targets, "legend_map": legend_map, "rival_taken": rival_taken,
 		"beat_rivals": beat_rivals, "camp": camp, "atv_pos": atv_pos, "side_quest": side_quest, "earned_total": earned_total,
-		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used,
+		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used, "drone_pois": drone_pois,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -826,6 +828,7 @@ func load_game() -> void:
 	adventure = d.get("adventure", {})
 	adv_chain = int(d.get("adv_chain", 0))
 	adv_used = d.get("adv_used", [])
+	drone_pois = d.get("drone_pois", [])
 	if int(d.get("version", 1)) < 3:
 		earned_total = money
 	loaded = true
@@ -845,7 +848,7 @@ func decode_heights(expected: int) -> PackedFloat32Array:
 func reset_game() -> void:
 	money = 0
 	inventory = []
-	upgrades = {"shovel": 0, "scanner": 0}
+	upgrades = {"shovel": 0, "scanner": 0, "drone": 0}
 	found_ids = []
 	opened_chests = []
 	chamber_open = false
@@ -900,6 +903,7 @@ func reset_game() -> void:
 	adventure = {}
 	adv_chain = 0
 	adv_used = []
+	drone_pois = []
 	loaded = false
 	world = null
 	player = null

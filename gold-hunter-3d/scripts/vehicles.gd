@@ -15,6 +15,9 @@ var hq: Node3D
 var drone: Node3D
 var drone_cam: Camera3D
 var drone_left := 0.0
+var drone_mode := "camera"
+var returning := false
+var hud: DroneHud
 var flying := false
 
 
@@ -269,7 +272,8 @@ func start_drone() -> String:
 		stop_drone()
 		return "Drone geri döndü."
 	flying = true
-	drone_left = DRONE_TIME
+	returning = false
+	drone_left = drone_time()
 	main.player.frozen = true
 	drone = Node3D.new()
 	add_child(drone)
@@ -282,18 +286,46 @@ func start_drone() -> String:
 	drone_cam.rotation = Vector3(-PI / 2 + 0.25, 0, 0)
 	drone_cam.position = Vector3(0, 0, 6)
 	drone_cam.current = true
+	hud = DroneHud.new()
+	hud.veh = self
+	main.ui.root.add_child(hud)
 	return "Drone havalandı. Joystick ile uçur; keşfettiğin alanlar haritada açılır."
+
+
+func drone_time() -> float:
+	return [DRONE_TIME, 90.0, 120.0, 170.0][GameState.upgrades["drone"]]
+
+
+func drone_speed() -> float:
+	return [14.0, 16.0, 18.0, 21.0][GameState.upgrades["drone"]]
+
+
+func begin_return() -> void:
+	returning = true
 
 
 func _drone_step(delta: float) -> void:
 	drone_left -= delta
+	var home: Vector3 = main.player.global_position
+	var p := drone.global_position
+	var to := Vector2(home.x - p.x, home.z - p.z)
+	# Batarya, eve dönüşe yetecek kadar azaldıysa (+4 sn pay) otomatik dönüş
+	if not returning and drone_left <= to.length() / drone_speed() + 4.0:
+		returning = true
+		main.ui.toast("Batarya azaldı: drone otomatik olarak eve dönüyor.", 4.0)
 	var j: Vector2 = main.ui.joystick.value()
 	var k := Vector2(
 		float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)),
 		float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W)))
 	if k != Vector2.ZERO:
 		j = k
-	var p := drone.global_position + Vector3(j.x, 0, j.y) * 14.0 * delta
+	if returning:
+		if to.length() < 1.5:
+			stop_drone()
+			main.ui.toast("Drone eve indi.")
+			return
+		j = to.normalized()
+	p += Vector3(j.x, 0, j.y) * drone_speed() * delta
 	p.x = clampf(p.x, -60, 60)
 	p.z = clampf(p.z, -60, 60)
 	p.y = world.height_at(p.x, p.z) + 30.0
@@ -301,11 +333,15 @@ func _drone_step(delta: float) -> void:
 	GameState.reveal(p.x, p.z, 22.0)
 	if drone_left <= 0.0:
 		stop_drone()
-		main.ui.toast("Drone bataryası bitti, geri döndü.")
+		main.ui.toast("Drone bataryası bitti, eve indirildi.")
 
 
 func stop_drone() -> void:
 	flying = false
+	returning = false
+	if hud != null:
+		hud.queue_free()
+		hud = null
 	main.player.frozen = false
 	if drone != null:
 		drone.queue_free()
