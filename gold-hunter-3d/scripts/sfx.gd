@@ -139,3 +139,93 @@ static func cave() -> AudioStreamWAV:
 				v += sin(TAU * (1400.0 - dt * 800.0) * dt) * exp(-dt * 18.0) * 0.12
 		s[i] = v
 	return make_wav(s, true)
+
+
+static func _noise_loop(dur: float, seed_v: int, f: Callable) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	var n := int(RATE * dur)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var st := [0.0, 0.0]
+	for i in n:
+		s[i] = f.call(float(i) / RATE, rng, st)
+	var fade := 1500
+	for i in fade:
+		var a := float(i) / fade
+		s[i] = s[i] * a + s[n - fade + i] * (1.0 - a)
+	return make_wav(s.slice(0, n - fade), true)
+
+
+static func rain() -> AudioStreamWAV:
+	return _noise_loop(4.0, 21, func(t: float, rng: RandomNumberGenerator, st: Array) -> float:
+		st[0] = lerpf(st[0], rng.randf_range(-1, 1), 0.5)
+		var drop := 0.0
+		if rng.randf() < 0.004:
+			st[1] = 1.0
+		st[1] *= 0.93
+		drop = st[1] * rng.randf_range(-1, 1)
+		return st[0] * 0.35 + drop * 0.5)
+
+
+static func river() -> AudioStreamWAV:
+	return _noise_loop(5.0, 23, func(t: float, rng: RandomNumberGenerator, st: Array) -> float:
+		st[0] = lerpf(st[0], rng.randf_range(-1, 1), 0.12)
+		st[1] = lerpf(st[1], st[0], 0.3)
+		return st[1] * (1.4 + 0.5 * sin(t * 3.1) * sin(t * 1.7)))
+
+
+static func crickets() -> AudioStreamWAV:
+	return _noise_loop(4.0, 25, func(t: float, rng: RandomNumberGenerator, st: Array) -> float:
+		var v := 0.0
+		for c in [[0.0, 4300.0], [1.3, 4700.0], [2.4, 4100.0]]:
+			var ph: float = fmod(t + c[0], 1.1)
+			if ph < 0.35:
+				var g := 1.0 if fmod(ph, 0.05) < 0.03 else 0.0
+				v += sin(TAU * c[1] * t) * g * 0.12
+		return v)
+
+
+static func pick_hit() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 13
+	var n := int(RATE * 0.35)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		s[i] = (sin(TAU * 1250.0 * t) * 0.5 + sin(TAU * 2310.0 * t) * 0.3) * exp(-t * 22.0) + rng.randf_range(-1, 1) * 0.4 * exp(-t * 40.0)
+	return make_wav(s)
+
+
+static func scan_tick() -> AudioStreamWAV:
+	var n := int(RATE * 0.04)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		s[i] = sin(TAU * 2600.0 * t) * exp(-t * 90.0) * 0.25
+	return make_wav(s)
+
+
+static func music() -> AudioStreamWAV:
+	# Ana menü için yavaş, gizemli ambiyans (Re minör akorları)
+	var chords := [[146.83, 174.61, 220.0], [116.54, 146.83, 174.61], [130.81, 164.81, 196.0], [110.0, 138.59, 164.81]]
+	var dur := 16.0
+	var n := int(RATE * dur)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var ci := int(t / 4.0) % 4
+		var lt := fmod(t, 4.0)
+		var env := smoothstep(0.0, 1.2, lt) * (1.0 - smoothstep(3.0, 4.0, lt)) * 0.6 + 0.15
+		var v := 0.0
+		for f in chords[ci]:
+			v += sin(TAU * f * t) * 0.09 + sin(TAU * f * 2.003 * t) * 0.025
+		var mel_notes := [587.33, 523.25, 440.0, 523.25, 466.16, 440.0, 392.0, 440.0]
+		var mi := int(t / 2.0) % 8
+		var mt := fmod(t, 2.0)
+		v += sin(TAU * mel_notes[mi] * t) * exp(-mt * 1.5) * 0.06
+		s[i] = v * env
+	return make_wav(s, true)

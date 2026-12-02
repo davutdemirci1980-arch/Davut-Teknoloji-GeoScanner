@@ -1,31 +1,44 @@
 extends Node3D
-## Gold Hunter 3D — ana oyun döngüsü: ortam, dedektör sesi/titreşimi, tarama, kazı, hazine.
+## Gold Hunter 3D — ana oyun: dedektör (ayrım, sahte sinyal, ses/titreşim), katmanlı kazı,
+## gradyometre taraması, yeraltı/bulmaca, ekonomi/kariyer entegrasyonu, nesne havuzu.
 
 var world: World
 var player: Player
 var ui: GameUI
 var env: Environment
 var sun: DirectionalLight3D
+var sky_mat: ProceduralSkyMaterial
 var underground: Underground
+var atmo: Atmosphere
 
-var tone_player: AudioStreamPlayer
 var tone_pb: AudioStreamGeneratorPlayback
 var sfx: AudioStreamPlayer
 var sfx2: AudioStreamPlayer
-var ambient: AudioStreamPlayer
+var cave_amb: AudioStreamPlayer
 var snd := {}
 var _phase := 0.0
 var _pulse := 0.0
 var _gate := 0.0
+var _time := 0.0
 
 var cur_signal := 0.0
 var cur_target = null
+var cur_vdi := 0.0
 var detector_on := true
 var vib_cd := 0.0
-var dig_cd := 0.0
 var in_cave := false
 var interact_kind := ""
 var interact_obj = null
+var scanning: Gradiometer = null
+var last_scan: Gradiometer = null
+var _walk_acc := 0.0
+var dirt_pool: Array = []
+var spark_pool: Array = []
+var _pool_i := 0
+var _tester: AutoTest
+
+const TREASURE := [["Antik Altın Sikke", 250], ["Mücevherli Kolye", 900], ["Altın Kadeh", 1200],
+	["Gümüş Bilezik", 320], ["Yakut Taşlı Yüzük", 650], ["Altın Külçe", 700], ["Zümrüt Broş", 800]]
 
 
 func _ready() -> void:
@@ -50,74 +63,133 @@ func _ready() -> void:
 	else:
 		player.global_position = Vector3(World.SPAWN.x, world.height_at(World.SPAWN.x, World.SPAWN.y) + 0.3, World.SPAWN.y)
 		player.yaw = -0.6
+	atmo = Atmosphere.new()
+	add_child(atmo)
+	atmo.setup(env, sun, sky_mat, world, player)
 	ui = GameUI.new()
 	ui.main = self
 	add_child(ui)
+	ui.minimap.setup(world, player)
+	ui.compass.player = player
+	for t in world.targets:
+		if t["found"]:
+			ui.minimap.holes.append(Vector2(t["x"], t["z"]))
 	_setup_audio()
-	if "--autotest" in OS.get_cmdline_user_args():
-		_autotest.call_deferred()
+	_setup_pools()
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--shots="):
-			_shots.call_deferred(a.substr(8))
+		if a == "--autotest":
+			_tester = AutoTest.new()
+			_tester.run.call_deferred(self)
+		elif a.begins_with("--shots="):
+			_tester = AutoTest.new()
+			_tester.shots.call_deferred(self, a.substr(8))
 
 
 func _setup_environment() -> void:
 	var we := WorldEnvironment.new()
 	env = Environment.new()
 	var sky := Sky.new()
-	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color(0.32, 0.52, 0.82)
-	sm.sky_horizon_color = Color(0.72, 0.78, 0.82)
-	sm.ground_horizon_color = Color(0.5, 0.52, 0.45)
-	sm.ground_bottom_color = Color(0.2, 0.22, 0.16)
-	sm.sun_angle_max = 20
-	sky.sky_material = sm
+	sky_mat = ProceduralSkyMaterial.new()
+	sky_mat.sun_angle_max = 20
+	sky_mat.ground_bottom_color = Color(0.2, 0.22, 0.16)
+	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.75
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 6.0
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.62, 0.7, 0.72)
-	env.fog_density = 0.012
 	env.fog_aerial_perspective = 0.4
-	env.glow_enabled = true
 	env.glow_intensity = 0.5
 	env.glow_bloom = 0.05
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48, -35, 0)
-	sun.light_color = Color(1.0, 0.94, 0.82)
-	sun.light_energy = 1.25
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 55
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(sun)
 
 
 func _setup_audio() -> void:
-	tone_player = AudioStreamPlayer.new()
+	var tone := AudioStreamPlayer.new()
 	var gen := AudioStreamGenerator.new()
 	gen.mix_rate = 22050
 	gen.buffer_length = 0.1
-	tone_player.stream = gen
-	tone_player.volume_db = -4
-	add_child(tone_player)
-	tone_player.play()
-	tone_pb = tone_player.get_stream_playback()
+	tone.stream = gen
+	tone.volume_db = -4
+	add_child(tone)
+	tone.play()
+	tone_pb = tone.get_stream_playback()
 	sfx = AudioStreamPlayer.new()
 	add_child(sfx)
 	sfx2 = AudioStreamPlayer.new()
 	add_child(sfx2)
-	ambient = AudioStreamPlayer.new()
-	ambient.volume_db = -10
-	add_child(ambient)
-	snd = {"dig": Sfx.dig(), "chime": Sfx.chime(), "find": Sfx.find_small(), "creak": Sfx.creak(),
-		"click": Sfx.click(), "wind": Sfx.wind(), "cave": Sfx.cave()}
-	ambient.stream = snd["wind"]
-	ambient.play()
+	snd = {"dig": Sfx.dig(), "pick": Sfx.pick_hit(), "chime": Sfx.chime(), "find": Sfx.find_small(),
+		"creak": Sfx.creak(), "click": Sfx.click(), "tick": Sfx.scan_tick()}
+	cave_amb = AudioStreamPlayer.new()
+	cave_amb.stream = Sfx.cave()
+	cave_amb.volume_db = -10
+	add_child(cave_amb)
+
+
+## Nesne havuzu: kazı tozu ve parıltı parçacıkları her seferinde yeniden oluşturulmaz.
+func _setup_pools() -> void:
+	for i in 6:
+		dirt_pool.append(_make_particles(Color(0.35, 0.24, 0.14), false))
+	for i in 4:
+		spark_pool.append(_make_particles(Color(1.0, 0.85, 0.3), true))
+
+
+func _make_particles(c: Color, sparkle: bool) -> CPUParticles3D:
+	var f := CPUParticles3D.new()
+	var mt := StandardMaterial3D.new()
+	mt.albedo_color = c
+	if sparkle:
+		var m := SphereMesh.new()
+		m.radius = 0.03
+		m.height = 0.06
+		mt.emission_enabled = true
+		mt.emission = Color(1.0, 0.75, 0.2)
+		mt.emission_energy_multiplier = 3.0
+		m.material = mt
+		f.mesh = m
+		f.amount = 60
+		f.lifetime = 1.6
+		f.initial_velocity_min = 1.5
+		f.initial_velocity_max = 3.5
+		f.gravity = Vector3(0, -2.5, 0)
+		f.spread = 35
+		f.explosiveness = 0.7
+	else:
+		var m := BoxMesh.new()
+		m.size = Vector3(0.06, 0.06, 0.06)
+		m.material = mt
+		f.mesh = m
+		f.amount = 40
+		f.lifetime = 0.9
+		f.initial_velocity_min = 1.5
+		f.initial_velocity_max = 3.0
+		f.gravity = Vector3(0, -9.8, 0)
+		f.spread = 50
+		f.explosiveness = 0.95
+		f.scale_amount_min = 0.5
+		f.scale_amount_max = 1.6
+	f.direction = Vector3.UP
+	f.one_shot = true
+	f.emitting = false
+	f.local_coords = false
+	add_child(f)
+	return f
+
+
+func _emit(pool: Array, p: Vector3, col := Color(-1, 0, 0)) -> void:
+	_pool_i += 1
+	var f: CPUParticles3D = pool[_pool_i % pool.size()]
+	f.global_position = p
+	if col.r >= 0.0:
+		(f.mesh as PrimitiveMesh).material.albedo_color = col
+	f.restart()
+	f.emitting = true
 
 
 func _play(key: String, second := false) -> void:
@@ -141,29 +213,85 @@ func coil_pos() -> Vector3:
 
 func toggle_detector() -> void:
 	detector_on = not detector_on
-	ui.det_btn.text = "Dedektör: AÇIK" if detector_on else "Dedektör: KAPALI"
+	ui.det_btn.text = "Dedektör" if detector_on else "Kapalı"
+	ui.toast("Dedektör açıldı." if detector_on else "Dedektör kapatıldı.")
+
+
+func toggle_tool() -> void:
+	if GameState.tool == "shovel":
+		if not GameState.has_pickaxe:
+			ui.toast("Kazman yok. Mağazadan %d Akçe'ye alabilirsin." % GameState.PICKAXE_PRICE)
+			return
+		GameState.tool = "pickaxe"
+	else:
+		GameState.tool = "shovel"
+	GameState.stats_changed.emit()
+	ui.toast("Alet: %s" % ("Kazma" if GameState.tool == "pickaxe" else "Kürek"))
+
+
+## Hedefin VDI ve metal tahmini; cihazın ayrım gücüne göre hata payı.
+func classify(t: Dictionary, s: float) -> Dictionary:
+	var d := GameState.det()
+	var disc: float = d["disc"]
+	var vdi := 0.0
+	var guess := ""
+	if t["type"] == "mineral":
+		vdi = 8.0 + sin(_time * 9.0 + t["id"]) * 22.0 * (1.2 - disc)
+		guess = "Kararsız sinyal: mineral olabilir" if disc > 0.6 else _metal_guess(vdi)
+	else:
+		var td: Dictionary = World.TYPES[t["type"]]
+		var jitter := (1.0 - disc) * 22.0 * (1.0 - s * 0.5)
+		vdi = td["vdi"] + sin(_time * 3.0 + t["id"] * 1.7) * jitter
+		guess = _metal_guess(vdi)
+		if disc >= 0.9 and s > 0.6:
+			guess = "%s (yüksek güven)" % World.METAL_NAMES[td["metal"]]
+	var depth: float = t["depth"] * (1.0 + sin(t["id"] * 2.3) * 0.35 * (1.0 - disc))
+	return {"vdi": int(vdi), "guess": guess, "depth": depth}
+
+
+func _metal_guess(vdi: float) -> String:
+	if vdi < 25: return "Demir / çöp"
+	if vdi < 42: return "Alüminyum / folyo"
+	if vdi < 56: return "Büyük kütle / karışık"
+	if vdi < 64: return "Bakır / bronz"
+	if vdi < 76: return "Altın olabilir!"
+	return "Gümüş olabilir"
 
 
 func _process(delta: float) -> void:
 	if player == null:
 		return
-	dig_cd = maxf(0.0, dig_cd - delta)
+	_time += delta
 	vib_cd -= delta
 	var s := 0.0
 	cur_target = null
-	if detector_on and not in_cave:
-		var r := world.signal_at(coil_pos(), GameState.detector_range())
+	if detector_on and not in_cave and scanning == null:
+		var d := GameState.det()
+		var r := world.signal_at(coil_pos(), GameState.detector_range(), d["mineral_rej"])
 		s = r["s"]
 		cur_target = r["t"]
+		GameState.durability["detector"] = maxf(0.0, GameState.durability["detector"] - delta * 0.01)
 	cur_signal = lerpf(cur_signal, s, clampf(delta * 14.0, 0.0, 1.0))
+	if cur_target != null:
+		cur_vdi = classify(cur_target, cur_signal)["vdi"]
 	player.set_signal_visual(cur_signal)
 	_feed_tone()
 	if cur_signal > 0.45 and vib_cd <= 0.0:
 		Input.vibrate_handheld(int(15 + cur_signal * 45))
 		vib_cd = lerpf(0.7, 0.12, cur_signal)
-	var hole := world.hole_depth_at(coil_pos().x, coil_pos().z) if not in_cave else 0.0
+	var cp := coil_pos()
+	var hole := world.hole_depth_at(cp.x, cp.z) if not in_cave else 0.0
 	ui.update_detector(cur_signal, cur_target, detector_on, hole, in_cave)
 	_update_interact()
+	# Yürüme istatistiği
+	if player.walked >= 1.0:
+		var m := int(player.walked)
+		player.walked -= m
+		GameState.stats["walk"] += m
+		GameState.progress("walk", m)
+	# Gradyometre taraması
+	if scanning != null and player.path.is_empty():
+		_finish_scan()
 	if not in_cave and player.global_position.y < -20.0:
 		player.global_position = Vector3(World.SPAWN.x, world.height_at(World.SPAWN.x, World.SPAWN.y) + 1.0, World.SPAWN.y)
 		player.velocity = Vector3.ZERO
@@ -173,18 +301,18 @@ func _feed_tone() -> void:
 	if tone_pb == null:
 		return
 	var n := tone_pb.get_frames_available()
-	var vdi := 40.0
-	if cur_target != null:
-		vdi = World.TYPES[cur_target["type"]]["vdi"]
-	var freq := 160.0 + vdi * 9.0
+	var vdi := clampf(cur_vdi, -10.0, 95.0)
+	var freq := 180.0 + vdi * 9.0
 	var rate := 22050.0
 	var pulse_hz := 2.0 + cur_signal * 11.0
 	var amp := 0.0 if cur_signal < 0.07 else 0.08 + cur_signal * 0.3
+	var mineral_warble: bool = cur_target != null and cur_target["type"] == "mineral"
 	for i in n:
 		_pulse = fmod(_pulse + pulse_hz / rate, 1.0)
 		var g := 1.0 if (_pulse < 0.45 or cur_signal > 0.88) else 0.0
 		_gate += (g - _gate) * 0.004
-		_phase = fmod(_phase + freq / rate, 1.0)
+		var f := freq * (1.0 + (sin(_pulse * TAU * 3.0) * 0.15 if mineral_warble else 0.0))
+		_phase = fmod(_phase + f / rate, 1.0)
 		var v := (sin(_phase * TAU) + 0.25 * sin(_phase * TAU * 3.0)) * amp * _gate
 		tone_pb.push_frame(Vector2(v, v))
 
@@ -194,20 +322,52 @@ func do_dig() -> void:
 	if in_cave:
 		ui.toast("Burada kazı yapılamaz.")
 		return
-	if dig_cd > 0.0:
+	if player.swinging or scanning != null:
 		return
-	dig_cd = 0.4
+	var tool: String = GameState.tool
+	if GameState.durability[tool] <= 0.0:
+		ui.toast("%s kırık! Mağazadan onar." % ("Kazma" if tool == "pickaxe" else "Kürek"))
+		return
 	var p := coil_pos()
-	var res := world.dig(p, GameState.dig_step(), GameState.max_dig_depth())
-	if res == "max":
-		ui.toast("Kürek bu derinliğe inemiyor (%.1f m). Mağazadan geliştir!" % GameState.max_dig_depth())
+	var depth := world.hole_depth_at(p.x, p.z)
+	var layer := World.layer_index(depth)
+	if layer == 2 and tool == "shovel":
+		ui.toast("Ana kayaya ulaştın. Kürek işlemiyor, kazmaya geç!")
 		return
-	if res == "edge":
-		ui.toast("Burası kazı için uygun değil.")
+	var cost := 4.0 if tool == "pickaxe" else 3.0
+	if not GameState.use_energy(cost):
+		ui.toast("Enerjin bitti! Dinlen ya da enerji içeceği al.")
 		return
-	_play("dig")
+	var hard: float = World.LAYERS[layer]["hard"]
+	var tool_mul := 1.0
+	if tool == "pickaxe":
+		tool_mul = [0.8, 1.8, 3.0][layer]
+	var step := GameState.dig_step() * tool_mul / hard
+	player.swing(tool, func(): _dig_hit(p, step, tool, layer))
+
+
+func _dig_hit(p: Vector3, step: float, tool: String, layer: int) -> void:
+	var res := world.dig(p, step, GameState.max_dig_depth())
+	match res:
+		"max":
+			ui.toast("Kürek bu derinliğe inemiyor (%.1f m). Mağazadan geliştir!" % GameState.max_dig_depth())
+			return
+		"edge":
+			ui.toast("Burası kazı için uygun değil.")
+			return
+		"water":
+			ui.toast("Akarsu yatağı kazılamaz.")
+			return
+	_play("pick" if tool == "pickaxe" or layer > 0 else "dig")
+	GameState.wear(tool, 0.35)
+	GameState.stats["dig"] += 1
+	GameState.progress("dig")
+	GameState.add_xp(1)
 	player.shake = 0.6
-	_burst(p + Vector3(0, 0.2, 0), Color(0.35, 0.24, 0.14), 40, 3.0)
+	_emit(dirt_pool, p + Vector3(0, 0.2, 0), World.LAYERS[layer]["color"])
+	var d := world.hole_depth_at(p.x, p.z)
+	if d >= 2.0:
+		GameState.complete_special("deep")
 	var t = world.check_found(p)
 	if t != null:
 		_on_found(t)
@@ -216,35 +376,47 @@ func do_dig() -> void:
 func _on_found(t: Dictionary) -> void:
 	t["found"] = true
 	GameState.found_ids.append(int(t["id"]))
+	ui.minimap.holes.append(Vector2(t["x"], t["z"]))
 	var pos := Vector3(t["x"], world.height_at(t["x"], t["z"]) + 0.1, t["z"])
+	GameState.progress("find_any")
 	match t["type"]:
+		"mineral":
+			ui.toast("Sadece mineralli toprak... Sahte sinyalmiş.")
+			GameState.add_xp(2)
 		"oda":
 			GameState.chamber_open = true
 			world.build_entrance()
 			_play("creak")
 			play_chime()
-			ui.toast("Taş bir kapak buldun! Altında gizli bir oda var...", 5.0)
-		"sandik":
+			GameState.complete_special("chamber")
+			GameState.add_xp(150)
+			ui.toast("Toprak çöktü, taş bir kapak göründü! Altında gizli bir oda var...", 5.0)
+		"sandik", "magara":
 			var chest := Underground.make_chest(world, world, pos - Vector3(0, 0.1, 0), 2000 + int(t["id"]), false)
-			_open_chest(chest, 3 + randi() % 3, false)
+			var extra: Array = [["Pişmiş Toprak Kandil", 600]] if t["type"] == "magara" else []
+			_open_chest(chest, 3 + randi() % 3, false, extra)
+			if t["type"] == "magara":
+				GameState.complete_special("cave")
 			ui.toast("GÖMÜLÜ HAZİNE SANDIĞI!", 4.0)
+			GameState.add_xp(120)
 		_:
 			var td: Dictionary = World.TYPES[t["type"]]
 			GameState.add_item(td["name"], td["value"])
+			GameState.add_xp(8 + int(td["value"]) / 4)
 			_pop_item(pos, t["type"])
 			if td["value"] >= 50:
+				GameState.progress("find_valuable")
+				if atmo.is_night():
+					GameState.complete_special("night")
 				_play("find", true)
-				_sparkle(pos, 30)
+				_emit(spark_pool, pos)
 				ui.toast("Buldun: %s  (%d Akçe)" % [td["name"], td["value"]])
 			else:
 				ui.toast("Sadece %s... (%d Akçe)" % [td["name"], td["value"]])
 	GameState.save_game()
 
 
-const TREASURE := [["Antik Altın Sikke", 250], ["Mücevherli Kolye", 900], ["Altın Kadeh", 1200],
-	["Gümüş Bilezik", 320], ["Yakut Taşlı Yüzük", 650], ["Altın Külçe", 700]]
-
-func _open_chest(c: Dictionary, n_items: int, underground_chest: bool) -> void:
+func _open_chest(c: Dictionary, n_items: int, underground_chest: bool, extra: Array = []) -> void:
 	if c["opened"]:
 		return
 	c["opened"] = true
@@ -255,78 +427,19 @@ func _open_chest(c: Dictionary, n_items: int, underground_chest: bool) -> void:
 	_play("creak")
 	play_chime()
 	var root: Node3D = c["node"]
-	_sparkle(root.global_position + Vector3(0, 0.6, 0), 80)
+	_emit(spark_pool, root.global_position + Vector3(0, 0.6, 0))
 	var names := []
 	var total := 0
+	var items: Array = extra.duplicate()
 	for i in n_items:
-		var it: Array = TREASURE[randi() % TREASURE.size()]
+		items.append(TREASURE[randi() % TREASURE.size()])
+	for it in items:
 		GameState.add_item(it[0], it[1])
 		names.append(it[0])
 		total += it[1]
+	GameState.progress("find_valuable", items.size())
 	ui.toast("Sandıktan çıkanlar: %s\nToplam değer: %d Akçe" % [", ".join(names), total], 6.0)
 	GameState.save_game()
-
-
-# --- Görsel efektler ---
-func _burst(p: Vector3, c: Color, amount: int, speed: float) -> void:
-	var f := CPUParticles3D.new()
-	var m := BoxMesh.new()
-	m.size = Vector3(0.06, 0.06, 0.06)
-	var mt := StandardMaterial3D.new()
-	mt.albedo_color = c
-	m.material = mt
-	f.mesh = m
-	f.amount = amount
-	f.one_shot = true
-	f.explosiveness = 0.95
-	f.lifetime = 0.9
-	f.direction = Vector3.UP
-	f.spread = 50
-	f.initial_velocity_min = speed * 0.5
-	f.initial_velocity_max = speed
-	f.gravity = Vector3(0, -9.8, 0)
-	f.scale_amount_min = 0.5
-	f.scale_amount_max = 1.6
-	add_child(f)
-	f.global_position = p
-	f.emitting = true
-	get_tree().create_timer(2.0).timeout.connect(f.queue_free)
-
-
-func _sparkle(p: Vector3, amount: int) -> void:
-	var f := CPUParticles3D.new()
-	var m := SphereMesh.new()
-	m.radius = 0.03
-	m.height = 0.06
-	var mt := StandardMaterial3D.new()
-	mt.albedo_color = Color(1.0, 0.85, 0.3)
-	mt.emission_enabled = true
-	mt.emission = Color(1.0, 0.75, 0.2)
-	mt.emission_energy_multiplier = 3.0
-	m.material = mt
-	f.mesh = m
-	f.amount = amount
-	f.one_shot = true
-	f.explosiveness = 0.7
-	f.lifetime = 1.6
-	f.direction = Vector3.UP
-	f.spread = 35
-	f.initial_velocity_min = 1.5
-	f.initial_velocity_max = 3.5
-	f.gravity = Vector3(0, -2.5, 0)
-	add_child(f)
-	f.global_position = p
-	f.emitting = true
-	var l := OmniLight3D.new()
-	l.light_color = Color(1.0, 0.8, 0.3)
-	l.light_energy = 2.5
-	l.omni_range = 4
-	add_child(l)
-	l.global_position = p + Vector3(0, 0.5, 0)
-	var tw := create_tween()
-	tw.tween_property(l, "light_energy", 0.0, 1.8)
-	tw.tween_callback(l.queue_free)
-	get_tree().create_timer(2.5).timeout.connect(f.queue_free)
 
 
 func _pop_item(p: Vector3, type: String) -> void:
@@ -334,7 +447,7 @@ func _pop_item(p: Vector3, type: String) -> void:
 	var col := Color(0.8, 0.5, 0.25)
 	match type:
 		"civi", "teneke": col = Color(0.4, 0.25, 0.15)
-		"gumus": col = Color(0.85, 0.85, 0.9)
+		"gumus", "muska": col = Color(0.85, 0.85, 0.9)
 		"yuzuk", "kulce": col = Color(1.0, 0.8, 0.3)
 	if type == "kulce":
 		var b := BoxMesh.new()
@@ -362,89 +475,67 @@ func _pop_item(p: Vector3, type: String) -> void:
 	tw.chain().tween_callback(mi.queue_free)
 
 
-# --- Tarama ---
-func _frame() -> Array:
-	var fwd := Vector3(0, 0, -1).rotated(Vector3.UP, player.yaw)
-	var right := Vector3(1, 0, 0).rotated(Vector3.UP, player.yaw)
-	return [fwd, right]
+# --- Gradyometre ---
+func start_grad_scan(size: int, pattern: String, speed := 2.2) -> bool:
+	if scanning != null or in_cave:
+		return false
+	if not GameState.has_gradiometer:
+		ui.toast("Gradyometre gerekli.")
+		return false
+	if GameState.durability["gradiometer"] <= 0.0:
+		ui.toast("Gradyometre arızalı! Mağazadan onar.")
+		return false
+	if not GameState.scan_sizes().has(size):
+		ui.toast("Bu ızgara boyutu için modül geliştirmesi gerekli.")
+		return false
+	if not GameState.use_energy(8.0):
+		ui.toast("Tarama için yeterli enerjin yok.")
+		return false
+	var g := Gradiometer.new()
+	g.setup(player.global_position, player.yaw, size, pattern, GameState.scan_noise(), world)
+	scanning = g
+	ui.close_all()
+	ui.progress_panel.visible = true
+	ui.update_progress(g)
+	player.show_gradiometer(true)
+	player.frozen = true
+	player.follow_path(g.path, speed, func(i):
+		if scanning == null:
+			return
+		scanning.record(i, world)
+		if g.path_meta[i] != null:
+			_play("tick", true)
+		ui.update_progress(scanning))
+	return true
 
 
-func do_scan() -> void:
-	if in_cave:
-		ui.toast("Yeraltında tarama yapılamaz.")
+func cancel_grad_scan() -> void:
+	if scanning == null:
 		return
-	var n := GameState.scan_res()
-	var ext := 12.0
-	var fr := _frame()
-	var c := player.global_position
-	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
-	var best := 0.0
-	var best_uv := Vector2.ZERO
-	var rng := RandomNumberGenerator.new()
-	var noise_amp := GameState.scan_noise()
-	for j in n:
-		for i in n:
-			var u := (float(i) / (n - 1) - 0.5) * ext
-			var v := (0.5 - float(j) / (n - 1)) * ext
-			var p: Vector3 = c + fr[1] * u + fr[0] * v
-			p.y = world.height_at(p.x, p.z) + 0.05
-			var s: float = world.signal_at(p, GameState.detector_range())["s"]
-			s = clampf(s + rng.randf_range(-noise_amp, noise_amp), 0.0, 1.0)
-			if s > best:
-				best = s
-				best_uv = Vector2(u, v)
-			img.set_pixel(i, j, VoxelView.heat(s))
-	img.resize(400, 400, Image.INTERPOLATE_CUBIC)
-	# Oyuncu işareti
-	for dy in range(-6, 7):
-		for dx in range(-6, 7):
-			if absi(dx) + absi(dy) <= 6:
-				img.set_pixel(200 + dx, 200 + dy, Color.WHITE if absi(dx) + absi(dy) < 5 else Color.BLACK)
-	var info := "Alan: %dx%d m\nÇözünürlük: %dx%d\nYukarı = baktığın yön\nBeyaz işaret = sen\n\n" % [int(ext), int(ext), n, n]
-	if best > 0.3:
-		info += "En güçlü anomali:\n%.1f m ileri, %.1f m %s\nGüç: %d%%" % [best_uv.y, absf(best_uv.x), "sağda" if best_uv.x >= 0 else "solda", int(best * 100)]
-	else:
-		info += "Belirgin bir anomali yok."
-	ui.show_scan(img, info)
+	player.path = []
+	scanning = null
+	player.frozen = false
+	player.show_gradiometer(false)
+	ui.progress_panel.visible = false
+	ui.toast("Tarama iptal edildi.")
 
 
-func do_voxel() -> void:
-	if in_cave:
-		ui.toast("Yeraltında analiz yapılamaz.")
+func _finish_scan() -> void:
+	var g := scanning
+	scanning = null
+	player.frozen = false
+	player.show_gradiometer(false)
+	ui.progress_panel.visible = false
+	if g.samples < g.total_samples():
 		return
-	var nx := 16
-	var nz := 8
-	var spacing := 0.6
-	var layer := 0.4
-	var fr := _frame()
-	var c := player.global_position
-	var vals := []
-	var hits := 0
-	var deepest := 0.0
-	for x in nx:
-		var col := []
-		for y in nx:
-			var lay := []
-			var u := (x - (nx - 1) * 0.5) * spacing
-			var v := (y - (nx - 1) * 0.5) * spacing
-			var p: Vector3 = c + fr[1] * u + fr[0] * v
-			var ground := world.height_at(p.x, p.z)
-			for z in nz:
-				var q := Vector3(p.x, ground - (z + 0.5) * layer, p.z)
-				var val := world.voxel_value(q, GameState.detector_range())
-				lay.append(val)
-				if val > 0.5:
-					hits += 1
-					deepest = maxf(deepest, (z + 0.5) * layer)
-			col.append(lay)
-		vals.append(col)
-	var shown := ui.voxel_view.show_data(vals, nx, nx, nz, spacing, layer)
-	var info := "Hacim: %.1f x %.1f x %.1f m\nVoksel: %d\n\nSürükleyerek döndür.\n\n" % [nx * spacing, nx * spacing, nz * layer, shown]
-	if hits > 0:
-		info += "Yoğun metal kütlesi algılandı!\nEn derin yoğun bölge: ~%.1f m" % deepest
-	else:
-		info += "Bu bölgede yoğun kütle yok."
-	ui.show_voxel(info)
+	g.finish(world)
+	last_scan = g
+	GameState.wear("gradiometer", 3.0)
+	GameState.stats["scan"] += 1
+	GameState.progress("scan")
+	GameState.add_xp(25)
+	play_chime()
+	ui.open_analysis()
 
 
 # --- Etkileşim ve yeraltı ---
@@ -455,9 +546,17 @@ func _update_interact() -> void:
 	if in_cave:
 		for c in underground.chests:
 			if not c["opened"] and pp.distance_to(c["node"].global_position) < 2.3:
+				if c["id"] == 1004 and not GameState.puzzle_solved:
+					continue
 				interact_kind = "chest"
 				interact_obj = c
 				break
+		if interact_kind == "":
+			for i in underground.pedestals.size():
+				if pp.distance_to(underground.pedestals[i]["pos"]) < 1.8 and not GameState.puzzle_solved:
+					interact_kind = "pedestal"
+					interact_obj = i
+					break
 		if interact_kind == "" and pp.distance_to(underground.exit_pos) < 2.5:
 			interact_kind = "exit"
 	elif GameState.chamber_open and world.entrance_node != null:
@@ -466,6 +565,7 @@ func _update_interact() -> void:
 			interact_kind = "enter"
 	match interact_kind:
 		"chest": ui.set_interact("Sandığı Aç")
+		"pedestal": ui.set_interact("Sembolü Çevir (%s)" % Underground.SYMBOLS[GameState.puzzle_state[interact_obj]])
 		"exit": ui.set_interact("Yüzeye Çık")
 		"enter": ui.set_interact("Odaya İn")
 		_: ui.set_interact("")
@@ -473,7 +573,18 @@ func _update_interact() -> void:
 
 func do_interact() -> void:
 	match interact_kind:
-		"chest": _open_chest(interact_obj, 4 + randi() % 3, true)
+		"chest":
+			var extra: Array = [["Kayıp Hazine Tacı", 3000], ["Antik Mühür", 450]] if interact_obj["id"] == 1004 else []
+			_open_chest(interact_obj, 4 + randi() % 3, true, extra)
+			GameState.add_xp(100)
+		"pedestal":
+			_play("creak")
+			if underground.rotate_symbol(interact_obj):
+				play_chime()
+				GameState.complete_special("puzzle")
+				GameState.add_xp(200)
+				ui.toast("Taş kapı gürültüyle kayıyor... Gizli bir oda açıldı!", 5.0)
+				GameState.save_game()
 		"exit": _set_cave(false)
 		"enter": _set_cave(true)
 
@@ -482,156 +593,22 @@ func _set_cave(v: bool) -> void:
 	in_cave = v
 	player.set_underground(v)
 	player.velocity = Vector3.ZERO
+	atmo.set_cave(v)
 	if v:
 		GameState.save_game()
 		player.global_position = underground.spawn_pos
 		player.yaw = PI
-		env.background_mode = Environment.BG_COLOR
-		env.background_color = Color(0.0, 0.0, 0.0)
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color(0.35, 0.3, 0.25)
-		env.ambient_light_energy = 0.12
-		env.fog_light_color = Color(0.05, 0.04, 0.03)
-		env.fog_density = 0.04
-		sun.visible = false
-		ambient.stream = snd["cave"]
+		cave_amb.play()
 		ui.toast("Karanlık bir tünel... Meşaleler hâlâ yanıyor!", 4.0)
 	else:
+		cave_amb.stop()
 		var e := world.entrance_pos()
 		player.global_position = Vector3(e.x - 2.5, world.height_at(e.x - 2.5, e.z) + 0.5, e.z)
-		env.background_mode = Environment.BG_SKY
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = 0.75
-		env.fog_light_color = Color(0.62, 0.7, 0.72)
-		env.fog_density = 0.012
-		sun.visible = true
-		ambient.stream = snd["wind"]
 		GameState.save_game()
-	ambient.play()
 
 
-# --- Otomatik test (başsız çalıştırma: -- --autotest) ---
-func _autotest() -> void:
-	print("[TEST] başladı. Hedef sayısı: ", world.targets.size())
-	GameState.upgrades = {"detector": 1, "shovel": 2, "scanner": 1}
-	var ok := true
-	# 1) Sinyal: bir hedefin üstünde güçlü, uzağında zayıf
-	var t: Dictionary = world.targets[14]
-	var above := world.signal_at(Vector3(t["x"], world.height_at(t["x"], t["z"]) + 0.05, t["z"]), GameState.detector_range())
-	var far := world.signal_at(Vector3(t["x"] + 5.5, 0, t["z"] + 5.5), GameState.detector_range())
-	print("[TEST] hedef=", t["name"], " derinlik=%.2f" % t["depth"], " üstte s=%.2f" % above["s"], " uzakta s=%.2f" % far["s"])
-	ok = ok and above["s"] > 0.5 and far["s"] < above["s"]
-	# 2) Oyuncuyu hedefin önüne koy ve kaz
-	player.global_position = Vector3(t["x"], world.height_at(t["x"], t["z"]) + 0.5, t["z"] + 1.0)
-	player.yaw = 0.0
-	player._sway = 0.0
-	await get_tree().physics_frame
-	var cp := coil_pos()
-	print("[TEST] bobin-hedef mesafe: %.2f" % Vector2(cp.x - t["x"], cp.z - t["z"]).length())
-	var inv0 := GameState.inventory.size()
-	for i in 15:
-		dig_cd = 0
-		do_dig()
-		if t["found"]:
-			break
-	print("[TEST] kazı sonrası bulundu=", t["found"], " envanter ", inv0, "->", GameState.inventory.size(), " çukur=%.2f" % world.hole_depth_at(t["x"], t["z"]))
-	ok = ok and t["found"]
-	# 3) Tarama ve voksel
-	do_scan()
-	do_voxel()
-	print("[TEST] tarama/voksel panelleri: ", ui.scan_panel.visible or ui.voxel_panel.visible)
-	# 4) Oda: kapak kazısı
-	var ch: Dictionary = world.chamber_target
-	player.global_position = Vector3(ch["x"], world.height_at(ch["x"], ch["z"]) + 0.5, ch["z"] + 1.0)
-	player.yaw = 0.0
-	for i in 20:
-		dig_cd = 0
-		do_dig()
-		if ch["found"]:
-			break
-	print("[TEST] oda bulundu=", ch["found"], " giriş=", world.entrance_node != null)
-	ok = ok and ch["found"]
-	player.global_position = world.entrance_pos() + Vector3(1, 0.5, 0)
-	_update_interact()
-	print("[TEST] etkileşim: ", interact_kind)
-	do_interact()
-	await get_tree().create_timer(0.3).timeout
-	print("[TEST] yeraltında=", in_cave, " konum=", player.global_position)
-	# 5) Sandık aç
-	var chest: Dictionary = underground.chests[1]
-	player.global_position = chest["node"].global_position + Vector3(0, 0.3, -1.5)
-	_update_interact()
-	print("[TEST] etkileşim: ", interact_kind)
-	var before := GameState.inventory.size()
-	do_interact()
-	print("[TEST] sandık açıldı=", chest["opened"], " envanter ", before, "->", GameState.inventory.size())
-	ok = ok and chest["opened"] and GameState.inventory.size() > before
-	# 6) Yüzeye dön, sat, kaydet / yükle
-	player.global_position = underground.exit_pos
-	_update_interact()
-	do_interact()
-	var money := GameState.sell_all()
-	print("[TEST] satış: ", money, " Akçe, para=", GameState.money, " yüzeyde=", not in_cave)
+func to_menu() -> void:
+	if in_cave:
+		_set_cave(false)
 	GameState.save_game()
-	var saved_money := GameState.money
-	GameState.money = -1
-	GameState.load_game()
-	print("[TEST] kayıt/yükleme para: ", GameState.money, " == ", saved_money)
-	ok = ok and GameState.money == saved_money and not in_cave
-	var h2 := GameState.decode_heights(World.VN * World.VN)
-	print("[TEST] kazı haritası kaydı: ", h2.size() == World.VN * World.VN)
-	print("[TEST] SONUÇ: ", "BAŞARILI" if ok else "BAŞARISIZ")
-	GameState.reset_game()
-	get_tree().quit(0 if ok else 1)
-
-
-# --- Ekran görüntüsü modu (geliştirme): -- --shots=klasör ---
-func _snap(dir: String, name: String) -> void:
-	for i in 20:
-		await get_tree().process_frame
-	get_viewport().get_texture().get_image().save_png(dir.path_join(name + ".png"))
-	print("[SHOT] ", name)
-
-
-func _shots(dir: String) -> void:
-	ui.help_panel.visible = false
-	var t: Dictionary = world.targets[14]
-	player.global_position = Vector3(t["x"], world.height_at(t["x"], t["z"]) + 0.3, t["z"] + 1.0)
-	player.yaw = 0.0
-	player.pitch = -0.45
-	await _snap(dir, "1_orman")
-	var t2: Dictionary = world.targets[20]
-	player.global_position = Vector3(t2["x"] - 2.0, world.height_at(t2["x"] - 2.0, t2["z"] + 2.0) + 0.3, t2["z"] + 2.0)
-	do_scan()
-	await _snap(dir, "3_tarama")
-	do_voxel()
-	await _snap(dir, "4_voksel")
-	ui.voxel_panel.visible = false
-	player.global_position = Vector3(t["x"], world.height_at(t["x"], t["z"]) + 0.3, t["z"] + 1.0)
-	for i in 3:
-		dig_cd = 0
-		do_dig()
-	await _snap(dir, "2_kazi")
-	var rc := World.RUIN_CENTER
-	player.global_position = Vector3(rc.x - 9, world.height_at(rc.x - 9, rc.y + 3) + 0.3, rc.y + 3)
-	player.yaw = -PI / 2 + 0.3
-	player.pitch = -0.1
-	await _snap(dir, "5_yapi")
-	GameState.upgrades["shovel"] = 2
-	var ch: Dictionary = world.chamber_target
-	player.global_position = Vector3(ch["x"], world.height_at(ch["x"], ch["z"]) + 0.5, ch["z"] + 1.0)
-	for i in 12:
-		dig_cd = 0
-		do_dig()
-	_set_cave(true)
-	player.global_position = underground.global_position + Vector3(0, 0.2, 10)
-	player.yaw = 0.0
-	player.yaw = PI
-	player.pitch = -0.15
-	await _snap(dir, "6_yeralti")
-	_open_chest(underground.chests[1], 3, true)
-	await _snap(dir, "7_sandik")
-	ui.open_shop()
-	await _snap(dir, "8_magaza")
-	GameState.reset_game()
-	get_tree().quit()
+	get_tree().change_scene_to_file("res://scenes/menu.tscn")

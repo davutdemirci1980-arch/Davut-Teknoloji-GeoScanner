@@ -1,11 +1,23 @@
 class_name Underground
 extends Node3D
-## Yeraltı kompleksi: giriş odası, tünel, hazine salonu, sandıklar ve meşaleler.
+## Yeraltı kompleksi: giriş odası, tünel, hazine salonu, sembol bulmacası,
+## gizli kayan kapı ve gizli oda. Boşluk yerleşimi gradyometre verisiyle ortaktır.
 
 const ORIGIN := Vector3(0, -60, 0)
+const SYMBOLS := ["GÜNEŞ", "AY", "YILDIZ", "ŞİMŞEK"]
+const SOLUTION := [1, 2, 0]   # AY - YILDIZ - GÜNEŞ
+## Yerel koordinatlar (giriş odası zemini merkezi = 0). World bu düzeni harabenin altına yerleştirir.
+const VOID_LAYOUT := [
+	{"name": "Giriş odası", "aabb": AABB(Vector3(-3, 0, -3), Vector3(6, 3.2, 6))},
+	{"name": "Tünel", "aabb": AABB(Vector3(-1.2, 0, 3), Vector3(2.4, 2.8, 6))},
+	{"name": "Hazine salonu", "aabb": AABB(Vector3(-5, 0, 9), Vector3(10, 4.5, 10))},
+	{"name": "Gizli oda", "aabb": AABB(Vector3(5, 0, 12), Vector3(4, 3, 4))},
+]
 
-var chests: Array = []     # [{id, node, lid, opened}]
-var torches: Array = []    # OmniLight3D
+var chests: Array = []
+var torches: Array = []
+var pedestals: Array = []    # [{node, top, label, pos}]
+var secret_door: Node3D
 var exit_pos := Vector3.ZERO
 var spawn_pos := Vector3.ZERO
 var _t := 0.0
@@ -13,59 +25,45 @@ var _t := 0.0
 
 func build(world: World) -> void:
 	position = ORIGIN
-	var stone := World.mat(Color(0.42, 0.38, 0.33), 0.97)
-	var nt := NoiseTexture2D.new()
-	var nn := FastNoiseLite.new()
-	nn.frequency = 0.15
-	nt.noise = nn
-	nt.seamless = true
-	var g := Gradient.new()
-	g.set_color(0, Color(0.55, 0.55, 0.55))
-	g.set_color(1, Color(1, 1, 1))
-	nt.color_ramp = g
-	stone.albedo_texture = nt
-	stone.uv1_triplanar = true
+	var stone := World.stone_mat(Color(0.42, 0.38, 0.33))
 	stone.uv1_scale = Vector3(0.5, 0.5, 0.5)
-	var floor_m := World.mat(Color(0.33, 0.27, 0.2), 0.98)
-	floor_m.albedo_texture = nt
-	floor_m.uv1_triplanar = true
+	var floor_m := World.stone_mat(Color(0.33, 0.27, 0.2))
 	var wood := World.mat(Color(0.30, 0.2, 0.12), 0.9)
-	# Giriş odası (6x6), tünel (z yönünde 12m), hazine salonu (10x10)
-	_room(world, Vector3(0, 0, 0), Vector3(6, 3.2, 6), stone, floor_m, [Vector3(0, 0, 3)])
-	_room(world, Vector3(0, 0, 9 + 5), Vector3(10, 4.5, 10), stone, floor_m, [Vector3(0, 0, -5)])
-	# Tünel
-	var tz0 := 3.0
-	var tz1 := 9.0
-	var tl := tz1 - tz0
-	var tc := Vector3(0, 0, (tz0 + tz1) * 0.5)
-	world.add_box(self, tc + Vector3(0, -0.1, 0), Vector3(2.4, 0.2, tl), floor_m)
-	world.add_box(self, tc + Vector3(0, 2.7, 0), Vector3(2.4, 0.3, tl), stone)
-	world.add_box(self, tc + Vector3(-1.35, 1.3, 0), Vector3(0.3, 2.8, tl), stone)
-	world.add_box(self, tc + Vector3(1.35, 1.3, 0), Vector3(0.3, 2.8, tl), stone)
-	# Tünel destek kirişleri
+	_room(world, Vector3(0, 0, 0), Vector3(6, 3.2, 6), stone, floor_m, [1], Vector2.ZERO)
+	_room(world, Vector3(0, 0, 14), Vector3(10, 4.5, 10), stone, floor_m, [-1], Vector2(12.8, 15.2))
+	var tc := Vector3(0, 0, 6)
+	world.add_box(self, tc + Vector3(0, -0.1, 0), Vector3(2.4, 0.2, 6), floor_m)
+	world.add_box(self, tc + Vector3(0, 2.95, 0), Vector3(2.4, 0.3, 6), stone)
+	world.add_box(self, tc + Vector3(-1.35, 1.4, 0), Vector3(0.3, 2.8, 6), stone)
+	world.add_box(self, tc + Vector3(1.35, 1.4, 0), Vector3(0.3, 2.8, 6), stone)
 	for z in [4.0, 6.0, 8.0]:
 		world.add_box(self, Vector3(-1.1, 1.25, z), Vector3(0.2, 2.5, 0.2), wood, false)
 		world.add_box(self, Vector3(1.1, 1.25, z), Vector3(0.2, 2.5, 0.2), wood, false)
 		world.add_box(self, Vector3(0, 2.45, z), Vector3(2.4, 0.2, 0.2), wood, false)
-	# Merdiven (çıkış)
+	var plaque := Label3D.new()
+	plaque.text = "Soldan sağa:\nÖnce gece doğar,\nsonra gökte bin göz parlar,\nen son sabah yükselir."
+	plaque.font_size = 40
+	plaque.pixel_size = 0.004
+	plaque.modulate = Color(0.95, 0.85, 0.6)
+	plaque.position = Vector3(-1.18, 1.6, 6)
+	plaque.rotation.y = PI / 2
+	add_child(plaque)
 	for i in 6:
 		world.add_box(self, Vector3(0, (i + 1) * 0.15, -1.0 - i * 0.35), Vector3(1.6, (i + 1) * 0.3, 0.35), stone, false)
 	exit_pos = ORIGIN + Vector3(0, 0, -2.2)
-	spawn_pos = ORIGIN + Vector3(0, 0.2, -0.8)
+	spawn_pos = ORIGIN + Vector3(0, 0.2, -0.6)
 	var ladder_light := OmniLight3D.new()
 	ladder_light.light_color = Color(0.7, 0.8, 1.0)
 	ladder_light.light_energy = 0.8
 	ladder_light.omni_range = 4.0
 	ladder_light.position = Vector3(0, 2.8, -2.4)
 	add_child(ladder_light)
-	# Sütunlar ve dekor
-	for p in [Vector3(-3.5, 0, 10.5), Vector3(3.5, 0, 10.5), Vector3(-3.5, 0, 17.5), Vector3(3.5, 0, 17.5)]:
+	for p in [Vector3(-3.5, 0, 10.5), Vector3(-3.5, 0, 17.5), Vector3(3.5, 0, 17.5)]:
 		world.add_box(self, p + Vector3(0, 2.25, 0), Vector3(0.7, 4.5, 0.7), stone)
 	var gold := World.mat(Color(1.0, 0.78, 0.25), 0.3, 1.0)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
 	for i in 26:
-		var p := Vector3(rng.randf_range(-4, 4), 0.04, rng.randf_range(15.5, 18.5))
 		var c := CylinderMesh.new()
 		c.top_radius = 0.06
 		c.bottom_radius = 0.06
@@ -73,33 +71,63 @@ func build(world: World) -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = c
 		mi.material_override = gold
-		mi.position = p
+		mi.position = Vector3(rng.randf_range(-4, 4), 0.04, rng.randf_range(15.5, 18.5))
 		mi.rotation = Vector3(rng.randf() * 0.4, 0, rng.randf() * 0.4)
 		add_child(mi)
-	# Meşaleler
-	for p in [Vector3(-2.7, 1.8, 0), Vector3(2.7, 1.8, 0), Vector3(-4.7, 2.2, 11), Vector3(4.7, 2.2, 11),
-			Vector3(-4.7, 2.2, 17), Vector3(4.7, 2.2, 17), Vector3(0, 1.8, 6)]:
+	for p in [Vector3(-2.7, 1.8, 0), Vector3(2.7, 1.8, 0), Vector3(-4.7, 2.2, 11), Vector3(4.7, 2.2, 10),
+			Vector3(-4.7, 2.2, 17), Vector3(4.7, 2.2, 18), Vector3(0, 1.8, 6), Vector3(7, 2.0, 15.7)]:
 		_torch(world, p, wood)
-	# Sandıklar
-	var ids := [1001, 1002, 1003]
-	var cpos := [Vector3(-3, 0, 18), Vector3(0, 0, 18.4), Vector3(3, 0, 18)]
 	for i in 3:
-		chests.append(make_chest(world, self, cpos[i], ids[i], GameState.opened_chests.has(ids[i])))
+		var pp := Vector3(-3.0 + i * 3.0, 0, 11.6)
+		var n := Node3D.new()
+		n.position = pp
+		add_child(n)
+		world.add_box(n, Vector3(0, 0.5, 0), Vector3(0.7, 1.0, 0.7), stone)
+		var top := Node3D.new()
+		top.position = Vector3(0, 1.15, 0)
+		n.add_child(top)
+		world.add_box(top, Vector3.ZERO, Vector3(0.6, 0.3, 0.6), World.mat(Color(0.55, 0.45, 0.25), 0.6, 0.4), false)
+		var lbl := Label3D.new()
+		lbl.font_size = 48
+		lbl.pixel_size = 0.0028
+		lbl.modulate = Color(1.0, 0.85, 0.4)
+		lbl.outline_size = 8
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.position = Vector3(0, 0.55, 0)
+		n.add_child(lbl)
+		lbl.position = Vector3(0, 1.75, 0)
+		pedestals.append({"node": n, "top": top, "label": lbl, "pos": ORIGIN + pp})
+	_refresh_pedestals()
+	secret_door = Node3D.new()
+	secret_door.position = Vector3(5, 0, 14)
+	add_child(secret_door)
+	world.add_box(secret_door, Vector3(0, 1.4, 0), Vector3(0.45, 2.8, 2.4), stone)
+	if GameState.puzzle_solved:
+		secret_door.position.y = -3.0
+	world.add_box(self, Vector3(7, -0.1, 14), Vector3(4, 0.2, 4), floor_m)
+	world.add_box(self, Vector3(7, 3.15, 14), Vector3(4, 0.3, 4), stone)
+	world.add_box(self, Vector3(9.2, 1.5, 14), Vector3(0.4, 3.0, 4.4), stone)
+	world.add_box(self, Vector3(7, 1.5, 11.8), Vector3(4.4, 3.0, 0.4), stone)
+	world.add_box(self, Vector3(7, 1.5, 16.2), Vector3(4.4, 3.0, 0.4), stone)
+	var ids := [1001, 1002, 1003, 1004]
+	var cpos := [Vector3(-3, 0, 18), Vector3(0, 0, 18.4), Vector3(3, 0, 18), Vector3(8.2, 0, 14)]
+	for i in 4:
+		var c := make_chest(world, self, cpos[i], ids[i], GameState.opened_chests.has(ids[i]))
+		if i == 3:
+			c["node"].rotation.y = -PI / 2
+		chests.append(c)
+	world.add_occluder(self, Vector3(0, 4.8, 14), Vector3(10, 0.3, 10))
+	world.add_occluder(self, Vector3(0, 3.5, 0), Vector3(6, 0.3, 6))
 
 
-func _room(world: World, c: Vector3, size: Vector3, wall: Material, floor_m: Material, doors: Array) -> void:
+func _room(world: World, c: Vector3, size: Vector3, wall: Material, floor_m: Material, zdoors: Array, xdoor: Vector2) -> void:
 	var hx := size.x * 0.5
 	var hz := size.z * 0.5
 	world.add_box(self, c + Vector3(0, -0.1, 0), Vector3(size.x, 0.2, size.z), floor_m)
 	world.add_box(self, c + Vector3(0, size.y + 0.15, 0), Vector3(size.x, 0.3, size.z), wall)
-	# z duvarları (kapı payı ile)
-	for sgn in [-1.0, 1.0]:
-		var has_door := false
-		for d in doors:
-			if signf(d.z) == sgn:
-				has_door = true
+	for sgn in [-1, 1]:
 		var z: float = c.z + sgn * hz
-		if has_door:
+		if zdoors.has(sgn):
 			var seg := (size.x - 2.4) * 0.5
 			world.add_box(self, Vector3(c.x - hx + seg * 0.5, size.y * 0.5, z), Vector3(seg, size.y, 0.4), wall)
 			world.add_box(self, Vector3(c.x + hx - seg * 0.5, size.y * 0.5, z), Vector3(seg, size.y, 0.4), wall)
@@ -107,7 +135,35 @@ func _room(world: World, c: Vector3, size: Vector3, wall: Material, floor_m: Mat
 		else:
 			world.add_box(self, Vector3(c.x, size.y * 0.5, z), Vector3(size.x, size.y, 0.4), wall)
 	world.add_box(self, Vector3(c.x - hx, size.y * 0.5, c.z), Vector3(0.4, size.y, size.z), wall)
-	world.add_box(self, Vector3(c.x + hx, size.y * 0.5, c.z), Vector3(0.4, size.y, size.z), wall)
+	if xdoor == Vector2.ZERO:
+		world.add_box(self, Vector3(c.x + hx, size.y * 0.5, c.z), Vector3(0.4, size.y, size.z), wall)
+	else:
+		var z0 := c.z - hz
+		var z1 := c.z + hz
+		world.add_box(self, Vector3(c.x + hx, size.y * 0.5, (z0 + xdoor.x) * 0.5), Vector3(0.4, size.y, xdoor.x - z0), wall)
+		world.add_box(self, Vector3(c.x + hx, size.y * 0.5, (xdoor.y + z1) * 0.5), Vector3(0.4, size.y, z1 - xdoor.y), wall)
+		world.add_box(self, Vector3(c.x + hx, (size.y + 2.8) * 0.5, (xdoor.x + xdoor.y) * 0.5), Vector3(0.4, size.y - 2.8, xdoor.y - xdoor.x), wall)
+
+
+func _refresh_pedestals() -> void:
+	for i in pedestals.size():
+		var s: int = GameState.puzzle_state[i]
+		pedestals[i]["label"].text = SYMBOLS[s]
+		pedestals[i]["top"].rotation.y = s * PI / 2
+
+
+## Kaide sembolünü çevirir. Dönüş: bulmaca bu hamleyle çözüldüyse true.
+func rotate_symbol(i: int) -> bool:
+	if GameState.puzzle_solved:
+		return false
+	GameState.puzzle_state[i] = (GameState.puzzle_state[i] + 1) % SYMBOLS.size()
+	_refresh_pedestals()
+	if GameState.puzzle_state == SOLUTION:
+		GameState.puzzle_solved = true
+		var tw := create_tween()
+		tw.tween_property(secret_door, "position:y", -3.0, 3.0).set_trans(Tween.TRANS_SINE)
+		return true
+	return false
 
 
 func _torch(world: World, p: Vector3, wood: Material) -> void:
@@ -116,7 +172,6 @@ func _torch(world: World, p: Vector3, wood: Material) -> void:
 	l.light_color = Color(1.0, 0.62, 0.28)
 	l.light_energy = 1.6
 	l.omni_range = 7.5
-	l.shadow_enabled = false
 	l.position = p + Vector3(0, 0.45, 0)
 	add_child(l)
 	torches.append(l)

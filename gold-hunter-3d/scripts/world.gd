@@ -1,40 +1,63 @@
 class_name World
 extends Node3D
-## Orman haritası: prosedürel arazi, ağaçlar, kayalar, terk edilmiş yapı,
-## gömülü hedefler, dinamik kazı ve sinyal hesaplama.
+## Açık dünya orman haritası: prosedürel arazi (dokulu), akarsu, mağara, kayalıklar,
+## terk edilmiş yapılar, rüzgârla sallanan bitki örtüsü (LOD'lu), gömülü hedefler,
+## mineral kaynaklı sahte sinyaller, katmanlı dinamik kazı ve gradyometre hacim verisi.
 
-const N := 128                 # hücre sayısı (kenar)
-const VN := N + 1              # köşe sayısı
-const HALF := N / 2            # dünya -64..+64
-const CH := 16                 # parça (chunk) boyutu
+const N := 128
+const VN := N + 1
+const HALF := N / 2
+const CH := 16
 const NC := N / CH
 const WORLD_SEED := 20261202
 
 const RUIN_CENTER := Vector2(16.0, 12.0)
 const SPAWN := Vector2(-6.0, -4.0)
+const CAVE := Vector2(-36.0, 30.0)
+const HUT := Vector2(-18.0, 22.0)
+const ROOM_FLOOR_DEPTH := 5.7   # yeraltı kompleksinin zemin derinliği
 
+## Metal sınıfları: demir, aluminyum, bakir, gumus, altin, karisik
 const TYPES := {
-	"civi":   {"name": "Paslı Çivi",          "vdi": 12, "mass": 0.55, "value": 2,   "dmin": 0.1, "dmax": 0.5, "ferrous": true},
-	"teneke": {"name": "Eski Teneke Kutu",    "vdi": 31, "mass": 0.95, "value": 5,   "dmin": 0.1, "dmax": 0.6, "ferrous": false},
-	"sikke":  {"name": "Bronz Sikke",         "vdi": 57, "mass": 0.62, "value": 60,  "dmin": 0.2, "dmax": 0.9, "ferrous": false},
-	"gumus":  {"name": "Gümüş Sikke",         "vdi": 79, "mass": 0.62, "value": 140, "dmin": 0.3, "dmax": 1.0, "ferrous": false},
-	"yuzuk":  {"name": "Altın Yüzük",         "vdi": 66, "mass": 0.55, "value": 220, "dmin": 0.2, "dmax": 1.0, "ferrous": false},
-	"kulce":  {"name": "Altın Külçe",         "vdi": 71, "mass": 1.25, "value": 700, "dmin": 0.6, "dmax": 1.15, "ferrous": false},
-	"sandik": {"name": "Gömülü Hazine Sandığı", "vdi": 52, "mass": 2.1, "value": 0, "dmin": 1.4, "dmax": 1.85, "ferrous": false},
-	"oda":    {"name": "Yeraltı Odası Kapağı", "vdi": 40, "mass": 2.3, "value": 0, "dmin": 2.5, "dmax": 2.5, "ferrous": true},
+	"civi":   {"name": "Paslı Çivi",            "vdi": 12, "mass": 0.55, "value": 2,   "dmin": 0.1, "dmax": 0.5,  "metal": "demir"},
+	"teneke": {"name": "Eski Teneke Kutu",      "vdi": 31, "mass": 0.95, "value": 5,   "dmin": 0.1, "dmax": 0.6,  "metal": "aluminyum"},
+	"sikke":  {"name": "Bronz Sikke",           "vdi": 57, "mass": 0.62, "value": 60,  "dmin": 0.2, "dmax": 0.9,  "metal": "bakir"},
+	"gumus":  {"name": "Gümüş Sikke",           "vdi": 79, "mass": 0.62, "value": 140, "dmin": 0.3, "dmax": 1.0,  "metal": "gumus"},
+	"yuzuk":  {"name": "Altın Yüzük",           "vdi": 66, "mass": 0.55, "value": 220, "dmin": 0.2, "dmax": 1.0,  "metal": "altin"},
+	"kulce":  {"name": "Altın Külçe",           "vdi": 71, "mass": 1.25, "value": 700, "dmin": 0.6, "dmax": 1.15, "metal": "altin"},
+	"muhur":  {"name": "Antik Mühür",           "vdi": 55, "mass": 0.7,  "value": 450, "dmin": 0.5, "dmax": 1.3,  "metal": "bakir"},
+	"fibula": {"name": "Bronz Fibula",          "vdi": 60, "mass": 0.6,  "value": 380, "dmin": 0.4, "dmax": 1.1,  "metal": "bakir"},
+	"muska":  {"name": "Gümüş Muska",           "vdi": 81, "mass": 0.6,  "value": 520, "dmin": 0.5, "dmax": 1.3,  "metal": "gumus"},
+	"sandik": {"name": "Gömülü Hazine Sandığı", "vdi": 52, "mass": 2.1,  "value": 0,   "dmin": 1.4, "dmax": 1.85, "metal": "karisik"},
+	"magara": {"name": "Mağara Sandığı",        "vdi": 50, "mass": 1.8,  "value": 0,   "dmin": 0.7, "dmax": 0.7,  "metal": "karisik"},
+	"oda":    {"name": "Yeraltı Odası Kapağı",  "vdi": 40, "mass": 2.3,  "value": 0,   "dmin": 2.5, "dmax": 2.5,  "metal": "demir"},
 }
+const METAL_NAMES := {"demir": "Demir", "aluminyum": "Alüminyum", "bakir": "Bakır/Bronz",
+	"gumus": "Gümüş", "altin": "Altın", "karisik": "Karışık metal", "mineral": "Mineral (sahte)"}
+const LAYERS := [
+	{"name": "Toprak", "until": 0.7, "hard": 1.0, "color": Color(0.33, 0.22, 0.13)},
+	{"name": "Taşlı katman", "until": 1.6, "hard": 2.0, "color": Color(0.36, 0.31, 0.25)},
+	{"name": "Ana kaya", "until": 99.0, "hard": 3.5, "color": Color(0.42, 0.41, 0.39)},
+]
 
 var heights := PackedFloat32Array()
 var base_heights := PackedFloat32Array()
 var targets: Array = []
+var minerals: Array = []
+var voids: Array = []        # [{aabb: AABB, name, room}]
 var chunk_meshes: Array = []
 var terrain_mat: StandardMaterial3D
+var foliage_mat: ShaderMaterial
+var water_mat: ShaderMaterial
 var height_shape: HeightMapShape3D
 var noise := FastNoiseLite.new()
 var detail := FastNoiseLite.new()
 var mineral := FastNoiseLite.new()
 var entrance_node: Node3D
 var chamber_target = null
+var tree_lod: Array = []     # [[near_mmi, far_mmi, trunk_mmi]]
+var view_distance := 90.0
+var map_image: Image
 
 
 func generate() -> void:
@@ -54,20 +77,39 @@ func generate() -> void:
 	_make_materials()
 	_build_terrain()
 	_build_collision()
+	_build_voids()
 	_place_targets()
 	_build_trees()
 	_build_rocks()
 	_build_ruins()
+	_build_hut()
+	_build_cave()
+	_build_river()
+	_build_map_image()
 	if GameState.chamber_open and chamber_target != null:
 		build_entrance()
 
 
+# --- Arazi üretimi ---
+static func river_z(x: float) -> float:
+	return -26.0 + sin(x * 0.06) * 9.0 + sin(x * 0.13 + 1.0) * 3.0
+
+static func river_dist(x: float, z: float) -> float:
+	return absf(z - river_z(x)) * 0.92
+
+func _raw_height(x: float, z: float) -> float:
+	return noise.get_noise_2d(x, z) * 7.0 + detail.get_noise_2d(x, z) * 0.35
+
 func _gen_height(x: float, z: float) -> float:
-	var h := noise.get_noise_2d(x, z) * 7.0 + detail.get_noise_2d(x, z) * 0.35
-	var rd := Vector2(x, z).distance_to(RUIN_CENTER)
-	if rd < 12.0:
-		var rh := noise.get_noise_2d(RUIN_CENTER.x, RUIN_CENTER.y) * 7.0
-		h = lerpf(rh, h, smoothstep(7.0, 12.0, rd))
+	var h := _raw_height(x, z)
+	for c in [RUIN_CENTER, CAVE, HUT]:
+		var rd := Vector2(x, z).distance_to(c)
+		if rd < 12.0:
+			h = lerpf(_raw_height(c.x, c.y), h, smoothstep(7.0, 12.0, rd))
+	var rdist := river_dist(x, z)
+	if rdist < 9.0:
+		var bank := _raw_height(x, river_z(x)) - 0.6
+		h = lerpf(minf(h, bank) - 2.0 * (1.0 - smoothstep(0.0, 3.0, rdist)), h, smoothstep(2.5, 9.0, rdist))
 	var e := maxf(absf(x), absf(z))
 	if e > 50.0:
 		h += pow(e - 50.0, 2.0) * 0.12
@@ -98,26 +140,89 @@ func base_height_at(x: float, z: float) -> float:
 func hole_depth_at(x: float, z: float) -> float:
 	return maxf(0.0, base_height_at(x, z) - height_at(x, z))
 
+static func layer_index(depth: float) -> int:
+	for i in LAYERS.size():
+		if depth < LAYERS[i]["until"]:
+			return i
+	return LAYERS.size() - 1
+
 
 # --- Malzemeler ---
 func _make_materials() -> void:
 	terrain_mat = StandardMaterial3D.new()
 	terrain_mat.vertex_color_use_as_albedo = true
 	terrain_mat.roughness = 0.95
-	var nt := NoiseTexture2D.new()
 	var nn := FastNoiseLite.new()
 	nn.frequency = 0.08
 	nn.fractal_octaves = 5
+	var nt := NoiseTexture2D.new()
 	nt.noise = nn
 	nt.seamless = true
-	nt.width = 256
-	nt.height = 256
+	nt.width = 512
+	nt.height = 512
 	var g := Gradient.new()
-	g.set_color(0, Color(0.62, 0.62, 0.62))
-	g.set_color(1, Color(1.08, 1.08, 1.08))
+	g.set_color(0, Color(0.6, 0.6, 0.6))
+	g.set_color(1, Color(1.1, 1.1, 1.1))
 	nt.color_ramp = g
 	terrain_mat.albedo_texture = nt
-	terrain_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var nm := NoiseTexture2D.new()
+	nm.noise = nn
+	nm.seamless = true
+	nm.width = 512
+	nm.height = 512
+	nm.as_normal_map = true
+	nm.bump_strength = 6.0
+	terrain_mat.normal_enabled = true
+	terrain_mat.normal_texture = nm
+	terrain_mat.normal_scale = 0.8
+	terrain_mat.detail_enabled = true
+	var dn := FastNoiseLite.new()
+	dn.frequency = 0.4
+	var dt := NoiseTexture2D.new()
+	dt.noise = dn
+	dt.seamless = true
+	dt.width = 256
+	dt.height = 256
+	var dg := Gradient.new()
+	dg.set_color(0, Color(0.75, 0.75, 0.75))
+	dg.set_color(1, Color(1, 1, 1))
+	dt.color_ramp = dg
+	terrain_mat.detail_albedo = dt
+	terrain_mat.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+	terrain_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+uniform float wind = 1.0;
+uniform float base_y = -1.6;
+void vertex() {
+	vec3 wp = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	float h = max(VERTEX.y - base_y, 0.0);
+	float t = TIME * (1.2 + wind * 0.8);
+	float s = (sin(t + wp.x * 0.35 + wp.z * 0.22) + 0.4 * sin(t * 2.3 + wp.z * 0.5)) * 0.035 * h * wind;
+	VERTEX.x += s;
+	VERTEX.z += s * 0.6;
+}
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 0.85;
+}
+"""
+	foliage_mat = ShaderMaterial.new()
+	foliage_mat.shader = sh
+
+
+func set_wind(w: float) -> void:
+	foliage_mat.set_shader_parameter("wind", w)
+
+
+func set_view_distance(d: float) -> void:
+	view_distance = d
+	for l in tree_lod:
+		l[0].visibility_range_end = minf(40.0, d)
+		l[1].visibility_range_begin = 40.0
+		l[1].visibility_range_end = d
+		l[2].visibility_range_end = d
 
 
 static func mat(c: Color, rough := 0.9, metal := 0.0) -> StandardMaterial3D:
@@ -125,6 +230,31 @@ static func mat(c: Color, rough := 0.9, metal := 0.0) -> StandardMaterial3D:
 	m.albedo_color = c
 	m.roughness = rough
 	m.metallic = metal
+	return m
+
+
+static func stone_mat(c: Color) -> StandardMaterial3D:
+	var m := mat(c, 0.97)
+	var nt := NoiseTexture2D.new()
+	var nn := FastNoiseLite.new()
+	nn.frequency = 0.12
+	nn.fractal_octaves = 5
+	nt.noise = nn
+	nt.seamless = true
+	var g := Gradient.new()
+	g.set_color(0, Color(0.5, 0.5, 0.5))
+	g.set_color(1, Color(1.1, 1.1, 1.1))
+	nt.color_ramp = g
+	m.albedo_texture = nt
+	var nm := NoiseTexture2D.new()
+	nm.noise = nn
+	nm.seamless = true
+	nm.as_normal_map = true
+	nm.bump_strength = 8.0
+	m.normal_enabled = true
+	m.normal_texture = nm
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.6, 0.6, 0.6)
 	return m
 
 
@@ -146,15 +276,19 @@ func _vertex_color(ix: int, iz: int, n: Vector3) -> Color:
 	var z := float(iz - HALF)
 	var v := detail.get_noise_2d(x * 3.0, z * 3.0) * 0.5 + 0.5
 	var grass := Color(0.22, 0.36, 0.12).lerp(Color(0.36, 0.42, 0.16), v)
-	var rd := Vector2(x, z).distance_to(RUIN_CENTER)
-	if rd < 9.0:
-		grass = grass.lerp(Color(0.42, 0.38, 0.26), (1.0 - rd / 9.0) * 0.7)
+	for c in [RUIN_CENTER, HUT]:
+		var rd := Vector2(x, z).distance_to(c)
+		if rd < 9.0:
+			grass = grass.lerp(Color(0.42, 0.38, 0.26), (1.0 - rd / 9.0) * 0.7)
+	var rdist := river_dist(x, z)
+	if rdist < 4.5:
+		grass = grass.lerp(Color(0.30, 0.27, 0.20), 1.0 - rdist / 4.5)
 	var slope := 1.0 - n.y
 	if slope > 0.25:
 		grass = grass.lerp(Color(0.38, 0.36, 0.33), clampf((slope - 0.25) * 4.0, 0.0, 1.0))
 	var dug := base_heights[_idx(ix, iz)] - heights[_idx(ix, iz)]
 	if dug > 0.02:
-		var dirt := Color(0.33, 0.22, 0.13).lerp(Color(0.24, 0.16, 0.10), clampf(dug / 2.5, 0.0, 1.0))
+		var dirt: Color = LAYERS[layer_index(dug)]["color"]
 		grass = grass.lerp(dirt, clampf(dug * 6.0, 0.0, 1.0))
 	return grass
 
@@ -189,6 +323,7 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
 			st.add_index(a + 1)
 			st.add_index(a + w + 1)
 			st.add_index(a + w)
+	st.generate_tangents()
 	chunk_meshes[cz * NC + cx].mesh = st.commit()
 
 
@@ -206,13 +341,15 @@ func _build_collision() -> void:
 
 
 # --- Kazı ---
-## p: dünya konumu. Dönüş: "ok", "max" (kürek sınırı) veya "edge".
+## Dönüş: "ok", "max", "edge", "water"
 func dig(p: Vector3, step: float, maxd: float) -> String:
 	if absf(p.x) > 48 or absf(p.z) > 48:
 		return "edge"
+	if river_dist(p.x, p.z) < 3.5:
+		return "water"
 	var cur := hole_depth_at(p.x, p.z)
 	var target_depth := minf(cur + step, maxd)
-	if target_depth - cur < 0.03:
+	if target_depth - cur < 0.02:
 		return "max"
 	var rad := 1.0 + target_depth * 0.75
 	var gx := p.x + HALF
@@ -232,9 +369,7 @@ func dig(p: Vector3, step: float, maxd: float) -> String:
 				heights[i] = nh
 				for ddz in [-1, 0, 1]:
 					for ddx in [-1, 0, 1]:
-						var ccx := clampi((ix + ddx) / CH, 0, NC - 1)
-						var ccz := clampi((iz + ddz) / CH, 0, NC - 1)
-						dirty[Vector2i(ccx, ccz)] = true
+						dirty[Vector2i(clampi((ix + ddx) / CH, 0, NC - 1), clampi((iz + ddz) / CH, 0, NC - 1))] = true
 	for k in dirty.keys():
 		_rebuild_chunk(k.x, k.y)
 	height_shape.map_data = heights
@@ -248,7 +383,36 @@ func check_found(p: Vector3):
 		var hd := Vector2(t["x"] - p.x, t["z"] - p.z).length()
 		if hd <= 1.05 and hole_depth_at(t["x"], t["z"]) >= t["depth"] - 0.2:
 			return t
+	for m in minerals:
+		if not m["found"] and Vector2(m["x"] - p.x, m["z"] - p.z).length() <= 1.0 and hole_depth_at(m["x"], m["z"]) >= m["depth"]:
+			return m
+	# Çukur yeraltı kompleksine ulaştıysa: tavan çöker, oda bulunur
+	if not chamber_target["found"]:
+		var bottom := Vector3(p.x, height_at(p.x, p.z) - 0.2, p.z)
+		for v in voids:
+			if v["room"] and v["aabb"].has_point(bottom):
+				return chamber_target
 	return null
+
+
+# --- Yeraltı boşlukları (gradyometre bunları görür) ---
+func room_floor_y() -> float:
+	return base_height_at(RUIN_CENTER.x, RUIN_CENTER.y) - ROOM_FLOOR_DEPTH
+
+func _build_voids() -> void:
+	var fy := room_floor_y()
+	for v in Underground.VOID_LAYOUT:
+		var a: AABB = v["aabb"]
+		voids.append({"aabb": AABB(Vector3(RUIN_CENTER.x + a.position.x, fy + a.position.y, RUIN_CENTER.y + a.position.z), a.size),
+			"name": v["name"], "room": true})
+	var wx := RUIN_CENTER.x - 8.0
+	var wz := RUIN_CENTER.y - 5.0
+	var wh := base_height_at(wx, wz)
+	voids.append({"aabb": AABB(Vector3(wx - 0.6, wh - 4.5, wz - 0.6), Vector3(1.2, 4.4, 1.2)), "name": "Kuyu şaftı", "room": false})
+	var kx := 24.0
+	var kz := -8.0
+	var kh := base_height_at(kx, kz)
+	voids.append({"aabb": AABB(Vector3(kx - 1.5, kh - 4.0, kz - 1.0), Vector3(3.0, 1.6, 2.0)), "name": "Doğal boşluk", "room": false})
 
 
 # --- Hedefler ---
@@ -256,15 +420,17 @@ func _place_targets() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = WORLD_SEED + 77
 	var bag := []
-	for k in [["civi", 12], ["teneke", 8], ["sikke", 12], ["gumus", 6], ["yuzuk", 5], ["kulce", 3], ["sandik", 4]]:
+	for k in [["civi", 12], ["teneke", 8], ["sikke", 12], ["gumus", 6], ["yuzuk", 5], ["kulce", 3], ["sandik", 4],
+			["muhur", 1], ["fibula", 1], ["muska", 1]]:
 		for i in k[1]:
 			bag.append(k[0])
 	var id := 0
 	for tname in bag:
 		var pos := Vector2.ZERO
-		for attempt in 40:
+		for attempt in 60:
 			pos = Vector2(rng.randf_range(-44, 44), rng.randf_range(-44, 44))
-			var ok := pos.distance_to(SPAWN) > 3.0
+			var ok := pos.distance_to(SPAWN) > 3.0 and river_dist(pos.x, pos.y) > 6.0 \
+				and pos.distance_to(RUIN_CENTER) > 6.0 and pos.distance_to(CAVE) > 7.0
 			for t in targets:
 				if pos.distance_to(Vector2(t["x"], t["z"])) < 3.2:
 					ok = false
@@ -272,34 +438,32 @@ func _place_targets() -> void:
 			if ok:
 				break
 		var td: Dictionary = TYPES[tname]
-		targets.append({
-			"id": id, "type": tname, "name": td["name"], "x": pos.x, "z": pos.y,
-			"depth": rng.randf_range(td["dmin"], td["dmax"]), "found": GameState.found_ids.has(id),
-		})
+		targets.append({"id": id, "type": tname, "name": td["name"], "x": pos.x, "z": pos.y,
+			"depth": rng.randf_range(td["dmin"], td["dmax"]), "found": GameState.found_ids.has(id)})
 		id += 1
-	# Yıkık yapının altındaki yeraltı odası
 	chamber_target = {"id": 999, "type": "oda", "name": TYPES["oda"]["name"],
-		"x": RUIN_CENTER.x + 1.0, "z": RUIN_CENTER.y + 0.5, "depth": 2.5,
-		"found": GameState.found_ids.has(999)}
-	# Yapının içindeki diğer hedefleri uzaklaştır
-	for t in targets:
-		if Vector2(t["x"], t["z"]).distance_to(RUIN_CENTER) < 5.0:
-			t["x"] -= 12.0
+		"x": RUIN_CENTER.x + 1.0, "z": RUIN_CENTER.y + 0.5, "depth": 2.5, "found": GameState.found_ids.has(999)}
 	targets.append(chamber_target)
+	var cave_end := CAVE + Vector2(-6.0, 0.5)
+	targets.append({"id": 998, "type": "magara", "name": TYPES["magara"]["name"], "x": cave_end.x, "z": cave_end.y,
+		"depth": 0.7, "found": GameState.found_ids.has(998)})
+	for i in 16:
+		var p := Vector2(rng.randf_range(-44, 44), rng.randf_range(-44, 44))
+		minerals.append({"id": 2000 + i, "type": "mineral", "name": "Mineralli toprak", "x": p.x, "z": p.y,
+			"depth": rng.randf_range(0.15, 0.35), "strength": rng.randf_range(0.45, 0.85),
+			"found": GameState.found_ids.has(2000 + i)})
 
 
 func target_pos(t: Dictionary) -> Vector3:
 	return Vector3(t["x"], base_height_at(t["x"], t["z"]) - t["depth"], t["z"])
 
 
-## Bobin noktasındaki sinyal. Dönüş: {"s": 0..1, "t": hedef veya null}
-func signal_at(p: Vector3, rng_range: float) -> Dictionary:
+## Dedektör bobini sinyali. Dönüş: {"s": 0..1, "t": hedef/mineral veya null}
+func signal_at(p: Vector3, rng_range: float, mineral_rej := 0.3) -> Dictionary:
 	var best := 0.0
 	var bt = null
 	for t in targets:
-		if t["found"]:
-			continue
-		if absf(t["x"] - p.x) > 6.0 or absf(t["z"] - p.z) > 6.0:
+		if t["found"] or absf(t["x"] - p.x) > 6.0 or absf(t["z"] - p.z) > 6.0:
 			continue
 		var d := p.distance_to(target_pos(t))
 		var r: float = rng_range * TYPES[t["type"]]["mass"]
@@ -307,38 +471,52 @@ func signal_at(p: Vector3, rng_range: float) -> Dictionary:
 		if s > best:
 			best = s
 			bt = t
-	# zemin mineralizasyonu parazit
-	best += maxf(0.0, mineral.get_noise_2d(p.x, p.z)) * 0.05
+	for m in minerals:
+		if m["found"] or absf(m["x"] - p.x) > 3.0 or absf(m["z"] - p.z) > 3.0:
+			continue
+		var d := p.distance_to(target_pos(m))
+		var s: float = m["strength"] * (1.0 - mineral_rej) / (1.0 + pow(d / 0.9, 4.0))
+		if s > best:
+			best = s
+			bt = m
+	best += maxf(0.0, mineral.get_noise_2d(p.x, p.z)) * 0.05 * (1.0 - mineral_rej)
 	return {"s": clampf(best, 0.0, 1.0), "t": bt}
 
 
-## Voksel analiz için belirli bir 3B noktadaki yoğunluk.
-func voxel_value(p: Vector3, rng_range: float) -> float:
-	var best := 0.0
+## Gradyometre hacim değeri: metal → pozitif, boşluk → negatif (−1..1)
+func volume_value(p: Vector3) -> float:
+	var metal := 0.0
 	for t in targets:
-		if t["found"]:
-			continue
-		if absf(t["x"] - p.x) > 4.0 or absf(t["z"] - p.z) > 4.0:
+		if t["found"] or absf(t["x"] - p.x) > 4.0 or absf(t["z"] - p.z) > 4.0:
 			continue
 		var d := p.distance_to(target_pos(t))
-		var r: float = 0.35 + 0.25 * TYPES[t["type"]]["mass"] * (rng_range / 1.3)
-		best = maxf(best, 1.0 / (1.0 + pow(d / r, 3.0)))
-	return best
+		var r: float = 0.35 + 0.3 * TYPES[t["type"]]["mass"]
+		metal = maxf(metal, 1.0 / (1.0 + pow(d / r, 3.0)))
+	var vd := 0.0
+	for v in voids:
+		var a: AABB = v["aabb"]
+		var q := p.clamp(a.position, a.end)
+		vd = maxf(vd, exp(-p.distance_to(q) * 2.2))
+	var mn := maxf(0.0, mineral.get_noise_3d(p.x, p.y * 2.0, p.z)) * 0.12
+	return clampf(metal - vd * 0.9 + mn, -1.0, 1.0)
 
 
-# --- Bitki örtüsü ve yapılar ---
+# --- Bitki örtüsü (bölgesel LOD + rüzgâr) ---
 func _clear_of_features(p: Vector2) -> bool:
-	return p.distance_to(RUIN_CENTER) > 11.0 and p.distance_to(SPAWN) > 4.0
+	return p.distance_to(RUIN_CENTER) > 11.0 and p.distance_to(SPAWN) > 4.0 and p.distance_to(CAVE) > 11.0 \
+		and p.distance_to(HUT) > 8.0 and river_dist(p.x, p.y) > 4.0
 
 
 func _build_trees() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = WORLD_SEED + 5
-	var trunks := []
-	while trunks.size() < 170:
+	var trees := []
+	var guard := 0
+	while trees.size() < 220 and guard < 5000:
+		guard += 1
 		var p := Vector2(rng.randf_range(-58, 58), rng.randf_range(-58, 58))
 		if _clear_of_features(p):
-			trunks.append([p, rng.randf_range(0.8, 1.35), rng.randf()])
+			trees.append([p, rng.randf_range(0.8, 1.35), rng.randf(), rng.randf() * TAU])
 	var trunk_mesh := CylinderMesh.new()
 	trunk_mesh.top_radius = 0.14
 	trunk_mesh.bottom_radius = 0.28
@@ -348,45 +526,85 @@ func _build_trees() -> void:
 	cone.top_radius = 0.0
 	cone.bottom_radius = 1.9
 	cone.height = 3.2
-	cone.radial_segments = 8
-	var tm := _multimesh(trunk_mesh, trunks.size(), mat(Color(0.30, 0.21, 0.14)))
-	var fm := _multimesh(cone, trunks.size() * 3, mat(Color(1, 1, 1), 0.85))
+	cone.radial_segments = 9
+	cone.rings = 2
+	var far_cone := CylinderMesh.new()
+	far_cone.top_radius = 0.0
+	far_cone.bottom_radius = 2.0
+	far_cone.height = 6.0
+	far_cone.radial_segments = 5
+	far_cone.rings = 1
+	var bark := StandardMaterial3D.new()
+	bark.albedo_color = Color(0.30, 0.21, 0.14)
+	bark.roughness = 0.95
+	var regions := {}
+	for t in trees:
+		var key := Vector2i(clampi(int((t[0].x + 64.0) / 32.0), 0, 3), clampi(int((t[0].y + 64.0) / 32.0), 0, 3))
+		if not regions.has(key):
+			regions[key] = []
+		regions[key].append(t)
 	var body := StaticBody3D.new()
 	add_child(body)
-	for i in trunks.size():
-		var p: Vector2 = trunks[i][0]
-		var sc: float = trunks[i][1]
-		var y := height_at(p.x, p.y)
-		var b := Basis().scaled(Vector3(sc, sc, sc)).rotated(Vector3.UP, rng.randf() * TAU)
-		tm.multimesh.set_instance_transform(i, Transform3D(b, Vector3(p.x, y + 2.4 * sc, p.y)))
-		var green := Color(0.10, 0.25, 0.10).lerp(Color(0.18, 0.33, 0.12), trunks[i][2])
-		for k in 3:
-			var ks := sc * (1.0 - k * 0.22)
-			var fb := Basis().scaled(Vector3(ks, ks, ks)).rotated(Vector3.UP, rng.randf() * TAU)
-			fm.multimesh.set_instance_transform(i * 3 + k, Transform3D(fb, Vector3(p.x, y + (3.0 + k * 1.5) * sc, p.y)))
-			fm.multimesh.set_instance_color(i * 3 + k, green.lightened(k * 0.06))
-		var cs := CollisionShape3D.new()
-		var cyl := CylinderShape3D.new()
-		cyl.radius = 0.3 * sc
-		cyl.height = 4.0
-		cs.shape = cyl
-		cs.position = Vector3(p.x, y + 2.0, p.y)
-		body.add_child(cs)
-	# çalılar
+	for key in regions.keys():
+		var list: Array = regions[key]
+		var tm := _multimesh(trunk_mesh, list.size(), bark)
+		var near := _multimesh(cone, list.size() * 3, foliage_mat)
+		var far := _multimesh(far_cone, list.size(), foliage_mat)
+		for i in list.size():
+			var p: Vector2 = list[i][0]
+			var sc: float = list[i][1]
+			var y := height_at(p.x, p.y)
+			var b := Basis().rotated(Vector3.UP, list[i][3]).scaled(Vector3(sc, sc, sc))
+			tm.multimesh.set_instance_transform(i, Transform3D(b, Vector3(p.x, y + 2.4 * sc, p.y)))
+			var green := Color(0.10, 0.25, 0.10).lerp(Color(0.18, 0.33, 0.12), list[i][2])
+			for k in 3:
+				var ks := sc * (1.0 - k * 0.22)
+				var fb := Basis().rotated(Vector3.UP, list[i][3] + k).scaled(Vector3(ks, ks, ks))
+				near.multimesh.set_instance_transform(i * 3 + k, Transform3D(fb, Vector3(p.x, y + (3.0 + k * 1.5) * sc, p.y)))
+				near.multimesh.set_instance_color(i * 3 + k, green.lightened(k * 0.06))
+			far.multimesh.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(sc, sc, sc)), Vector3(p.x, y + 4.6 * sc, p.y)))
+			far.multimesh.set_instance_color(i, green.lightened(0.04))
+			var cs := CollisionShape3D.new()
+			var cyl := CylinderShape3D.new()
+			cyl.radius = 0.3 * sc
+			cyl.height = 4.0
+			cs.shape = cyl
+			cs.position = Vector3(p.x, y + 2.0, p.y)
+			body.add_child(cs)
+		near.visibility_range_end_margin = 4.0
+		far.visibility_range_begin_margin = 4.0
+		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		tree_lod.append([near, far, tm])
+	set_view_distance(view_distance)
 	var bush := SphereMesh.new()
 	bush.radius = 0.6
 	bush.height = 0.9
 	bush.radial_segments = 8
 	bush.rings = 4
-	var bm := _multimesh(bush, 140, mat(Color(1, 1, 1), 0.9))
-	for i in 140:
+	var bm := _multimesh(bush, 180, foliage_mat)
+	bm.visibility_range_end = 60.0
+	bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in 180:
 		var p := Vector2(rng.randf_range(-56, 56), rng.randf_range(-56, 56))
 		var s := rng.randf_range(0.6, 1.4)
 		bm.multimesh.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s * 0.8, s)), Vector3(p.x, height_at(p.x, p.y) + 0.2, p.y)))
 		bm.multimesh.set_instance_color(i, Color(0.16, 0.30, 0.10).lerp(Color(0.25, 0.36, 0.12), rng.randf()))
+	var blade := PrismMesh.new()
+	blade.size = Vector3(0.12, 0.5, 0.02)
+	var gm := _multimesh(blade, 2500, foliage_mat)
+	gm.visibility_range_end = 30.0
+	gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in 2500:
+		var p := Vector2(rng.randf_range(-50, 50), rng.randf_range(-50, 50))
+		if river_dist(p.x, p.y) < 3.0:
+			p.y += 8.0
+		var s := rng.randf_range(0.6, 1.4)
+		var b := Basis().rotated(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s))
+		gm.multimesh.set_instance_transform(i, Transform3D(b, Vector3(p.x, height_at(p.x, p.y) + 0.2 * s, p.y)))
+		gm.multimesh.set_instance_color(i, Color(0.22, 0.38, 0.12).lerp(Color(0.38, 0.45, 0.16), rng.randf()))
 
 
-func _multimesh(m: Mesh, count: int, material: StandardMaterial3D) -> MultiMeshInstance3D:
+func _multimesh(m: Mesh, count: int, material: Material) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -394,7 +612,8 @@ func _multimesh(m: Mesh, count: int, material: StandardMaterial3D) -> MultiMeshI
 	mm.instance_count = count
 	for i in count:
 		mm.set_instance_color(i, Color.WHITE)
-	material.vertex_color_use_as_albedo = true
+	if material is StandardMaterial3D:
+		material.vertex_color_use_as_albedo = true
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.material_override = material
@@ -408,45 +627,38 @@ func _build_rocks() -> void:
 	var rock := SphereMesh.new()
 	rock.radial_segments = 7
 	rock.rings = 4
-	var rmat := mat(Color(0.45, 0.44, 0.42), 0.95)
+	var rmat := stone_mat(Color(0.45, 0.44, 0.42))
+	rmat.uv1_scale = Vector3(0.3, 0.3, 0.3)
 	var body := StaticBody3D.new()
 	add_child(body)
 	var i := 0
-	while i < 55:
+	var guard := 0
+	while i < 55 and guard < 2000:
+		guard += 1
 		var p := Vector2(rng.randf_range(-56, 56), rng.randf_range(-56, 56))
 		if not _clear_of_features(p):
 			continue
 		i += 1
-		var s := Vector3(rng.randf_range(0.5, 2.2), rng.randf_range(0.4, 1.3), rng.randf_range(0.5, 2.0))
-		var mi := MeshInstance3D.new()
-		mi.mesh = rock
-		mi.material_override = rmat
-		mi.transform = Transform3D(Basis().rotated(Vector3.UP, rng.randf() * TAU).scaled(s), Vector3(p.x, height_at(p.x, p.y) + s.y * 0.15, p.y))
-		add_child(mi)
-		var cs := CollisionShape3D.new()
-		var sh := SphereShape3D.new()
-		sh.radius = minf(s.x, s.z) * 0.45
-		cs.shape = sh
-		cs.position = mi.position
-		body.add_child(cs)
+		_rock(body, rock, rmat, p, Vector3(rng.randf_range(0.5, 2.2), rng.randf_range(0.4, 1.3), rng.randf_range(0.5, 2.0)), rng.randf() * TAU)
+	# Kayalık sırtı (kuzeydoğu)
+	for k in 14:
+		var p := Vector2(34.0 + k * 1.6, -40.0 + sin(k * 0.7) * 3.0)
+		_rock(body, rock, rmat, p, Vector3(rng.randf_range(2.0, 3.5), rng.randf_range(2.0, 4.0), rng.randf_range(2.0, 3.0)), rng.randf() * TAU)
 
 
-static func stone_mat(c: Color) -> StandardMaterial3D:
-	var m := mat(c, 0.97)
-	var nt := NoiseTexture2D.new()
-	var nn := FastNoiseLite.new()
-	nn.frequency = 0.12
-	nn.fractal_octaves = 5
-	nt.noise = nn
-	nt.seamless = true
-	var g := Gradient.new()
-	g.set_color(0, Color(0.5, 0.5, 0.5))
-	g.set_color(1, Color(1.1, 1.1, 1.1))
-	nt.color_ramp = g
-	m.albedo_texture = nt
-	m.uv1_triplanar = true
-	m.uv1_scale = Vector3(0.6, 0.6, 0.6)
-	return m
+func _rock(body: StaticBody3D, rock: Mesh, rmat: Material, p: Vector2, s: Vector3, rot: float) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = rock
+	mi.material_override = rmat
+	mi.transform = Transform3D(Basis().rotated(Vector3.UP, rot).scaled(s), Vector3(p.x, height_at(p.x, p.y) + s.y * 0.15, p.y))
+	mi.visibility_range_end = 110.0
+	add_child(mi)
+	var cs := CollisionShape3D.new()
+	var sh := SphereShape3D.new()
+	sh.radius = minf(s.x, s.z) * 0.45
+	cs.shape = sh
+	cs.position = mi.position
+	body.add_child(cs)
 
 
 func add_box(parent: Node3D, pos: Vector3, size: Vector3, material: Material, collide := true, rot_y := 0.0) -> MeshInstance3D:
@@ -469,6 +681,15 @@ func add_box(parent: Node3D, pos: Vector3, size: Vector3, material: Material, co
 	return mi
 
 
+func add_occluder(parent: Node3D, pos: Vector3, size: Vector3) -> void:
+	var oi := OccluderInstance3D.new()
+	var bo := BoxOccluder3D.new()
+	bo.size = size
+	oi.occluder = bo
+	oi.position = pos
+	parent.add_child(oi)
+
+
 func _build_ruins() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = WORLD_SEED + 13
@@ -480,12 +701,11 @@ func _build_ruins() -> void:
 	var wood := mat(Color(0.28, 0.19, 0.12), 0.9)
 	var c := Vector3(RUIN_CENTER.x, height_at(RUIN_CENTER.x, RUIN_CENTER.y), RUIN_CENTER.y)
 	var hw := 4.5
-	# Duvarlar: blok blok, yer yer yıkık
 	for side in 4:
 		for k in 9:
 			var t := -hw + k * 1.0 + 0.5
 			if side == 0 and (k == 4 or k == 5):
-				continue   # kapı boşluğu
+				continue
 			var h := rng.randf_range(0.4, 3.0)
 			if rng.randf() < 0.18:
 				continue
@@ -497,7 +717,6 @@ func _build_ruins() -> void:
 				3: pos = Vector3(hw, h * 0.5, t)
 			var sz := Vector3(1.0, h, 0.5) if side < 2 else Vector3(0.5, h, 1.0)
 			add_box(root, c + pos, sz, stone if (k % 2 == 0) else stone2)
-	# Devrilmiş kirişler ve taşlar
 	var beam := add_box(root, c + Vector3(-1.5, 0.25, 1.0), Vector3(5.0, 0.3, 0.3), wood, true, 0.5)
 	beam.rotation.z = 0.12
 	add_box(root, c + Vector3(2.0, 0.15, -2.0), Vector3(3.5, 0.25, 0.25), wood, true, -0.9)
@@ -505,7 +724,6 @@ func _build_ruins() -> void:
 		var p := Vector3(rng.randf_range(-6, 6), 0.15, rng.randf_range(-6, 6))
 		var s := rng.randf_range(0.25, 0.6)
 		add_box(root, c + p, Vector3(s, s * 0.7, s * 1.2), stone2, false, rng.randf() * TAU)
-	# Eski kuyu
 	var well := Node3D.new()
 	well.position = Vector3(RUIN_CENTER.x - 8.0, height_at(RUIN_CENTER.x - 8.0, RUIN_CENTER.y - 5.0), RUIN_CENTER.y - 5.0)
 	root.add_child(well)
@@ -515,19 +733,191 @@ func _build_ruins() -> void:
 	add_box(well, Vector3(-1.1, 1.3, 0), Vector3(0.15, 2.6, 0.15), wood, false)
 	add_box(well, Vector3(1.1, 1.3, 0), Vector3(0.15, 2.6, 0.15), wood, false)
 	add_box(well, Vector3(0, 2.5, 0), Vector3(2.4, 0.15, 0.15), wood, false)
-	var dark := add_box(well, Vector3(0, 0.05, 0), Vector3(1.4, 0.05, 1.4), mat(Color(0.02, 0.02, 0.03)), false)
-	dark.rotation.y = 0.3
+	add_box(well, Vector3(0, 0.05, 0), Vector3(1.4, 0.05, 1.4), mat(Color(0.02, 0.02, 0.03)), false, 0.3)
 
 
-## Yeraltı odasının yüzey girişi (oda bulununca).
+func _build_hut() -> void:
+	var root := Node3D.new()
+	root.name = "Hut"
+	add_child(root)
+	root.position = Vector3(HUT.x, height_at(HUT.x, HUT.y), HUT.y)
+	root.rotation.y = 0.4
+	var wood := mat(Color(0.32, 0.23, 0.15), 0.92)
+	var dark := mat(Color(0.2, 0.15, 0.1), 0.95)
+	for i in 8:
+		if i == 3 or i == 4:
+			continue
+		add_box(root, Vector3(-2.0 + i * 0.55, 1.1, -2.0), Vector3(0.5, 2.2, 0.12), wood)
+		if i != 6:
+			add_box(root, Vector3(-2.0 + i * 0.55, 1.0, 2.0), Vector3(0.5, 2.0, 0.12), wood)
+	add_box(root, Vector3(-2.2, 1.1, 0), Vector3(0.12, 2.2, 4.0), dark)
+	add_box(root, Vector3(2.2, 0.7, 0), Vector3(0.12, 1.4, 4.0), dark)
+	var roof := add_box(root, Vector3(-0.6, 1.6, 0), Vector3(3.4, 0.1, 4.6), wood, true)
+	roof.rotation.z = 0.45
+	var cart := Node3D.new()
+	cart.position = Vector3(4.0, 0, 2.5)
+	cart.rotation.y = 1.0
+	root.add_child(cart)
+	add_box(cart, Vector3(0, 0.7, 0), Vector3(2.2, 0.15, 1.2), wood)
+	add_box(cart, Vector3(0, 0.95, 0.6), Vector3(2.2, 0.4, 0.08), wood, false)
+	add_box(cart, Vector3(0, 0.95, -0.6), Vector3(2.2, 0.4, 0.08), wood, false)
+	for sx in [-0.7, 0.7]:
+		var w := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.45
+		cm.bottom_radius = 0.45
+		cm.height = 0.08
+		w.mesh = cm
+		w.material_override = dark
+		w.position = Vector3(sx, 0.45, 0.68)
+		w.rotation.x = PI / 2
+		cart.add_child(w)
+	var stone := stone_mat(Color(0.38, 0.36, 0.33))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = WORLD_SEED + 21
+	for i in 12:
+		add_box(root, Vector3(-6.0 + i * 1.0, 0.35, 5.5), Vector3(0.9, 0.7, 0.5), stone, true, rng.randf_range(-0.1, 0.1))
+
+
+func _build_cave() -> void:
+	var root := Node3D.new()
+	root.name = "Cave"
+	add_child(root)
+	root.position = Vector3(CAVE.x, height_at(CAVE.x, CAVE.y), CAVE.y)
+	var rock := stone_mat(Color(0.33, 0.31, 0.29))
+	rock.uv1_scale = Vector3(0.35, 0.35, 0.35)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = WORLD_SEED + 31
+	# Koridor -x yönünde: genişlik ~3.4, yükseklik ~3, uzunluk 9
+	for i in 9:
+		var x := -i * 1.0 - 0.5
+		var hy := rng.randf_range(2.8, 3.3)
+		add_box(root, Vector3(x, hy * 0.5, -2.2 - rng.randf() * 0.3), Vector3(1.1, hy, 1.4), rock)
+		add_box(root, Vector3(x, hy * 0.5, 2.2 + rng.randf() * 0.3), Vector3(1.1, hy, 1.4), rock)
+		add_box(root, Vector3(x, hy + 0.5, 0), Vector3(1.15, 1.0, 5.8), rock)
+		if i > 1 and rng.randf() < 0.6:
+			var st := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.18
+			cm.bottom_radius = 0.0
+			cm.height = rng.randf_range(0.4, 1.0)
+			st.mesh = cm
+			st.material_override = rock
+			st.position = Vector3(x, hy - cm.height * 0.5, rng.randf_range(-1.0, 1.0))
+			root.add_child(st)
+	add_box(root, Vector3(-9.5, 1.6, 0), Vector3(1.2, 3.6, 5.8), rock)
+	add_box(root, Vector3(0.3, 3.8, 0), Vector3(1.6, 1.6, 6.4), rock)
+	add_occluder(root, Vector3(-4.5, 3.6, 0), Vector3(9.0, 0.5, 5.0))
+	var cr := StandardMaterial3D.new()
+	cr.albedo_color = Color(0.4, 0.8, 1.0)
+	cr.emission_enabled = true
+	cr.emission = Color(0.2, 0.6, 1.0)
+	cr.emission_energy_multiplier = 2.0
+	cr.roughness = 0.1
+	for p in [Vector3(-5, 0.3, -1.3), Vector3(-7, 0.4, 1.2), Vector3(-8.5, 0.3, -0.9)]:
+		var m := MeshInstance3D.new()
+		var pm := PrismMesh.new()
+		pm.size = Vector3(0.25, 0.7, 0.25)
+		m.mesh = pm
+		m.material_override = cr
+		m.position = p
+		m.rotation.z = rng.randf_range(-0.4, 0.4)
+		root.add_child(m)
+		var l := OmniLight3D.new()
+		l.light_color = Color(0.4, 0.7, 1.0)
+		l.light_energy = 0.9
+		l.omni_range = 3.5
+		l.position = p + Vector3(0, 0.5, 0)
+		root.add_child(l)
+
+
+func _build_river() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var count := 0
+	for x in range(-64, 65):
+		var cz := river_z(x)
+		var wy := base_height_at(x, cz) + 0.75
+		for side in [-3.6, 3.6]:
+			st.set_uv(Vector2(x * 0.5, (side + 3.6) / 7.2))
+			st.set_normal(Vector3.UP)
+			st.add_vertex(Vector3(x, wy, cz + side))
+		count += 1
+	for i in count - 1:
+		var a := i * 2
+		st.add_index(a)
+		st.add_index(a + 2)
+		st.add_index(a + 1)
+		st.add_index(a + 1)
+		st.add_index(a + 2)
+		st.add_index(a + 3)
+	var mi := MeshInstance3D.new()
+	mi.name = "River"
+	mi.mesh = st.commit()
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode blend_mix, cull_disabled, depth_draw_opaque;
+uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
+uniform float flow = 0.35;
+void fragment() {
+	vec2 uv1 = UV * vec2(0.7, 1.0) + vec2(TIME * flow, 0.0);
+	vec2 uv2 = UV * vec2(1.1, 1.6) + vec2(TIME * flow * 0.6, TIME * 0.03);
+	float n1 = texture(noise_tex, uv1).r;
+	float n2 = texture(noise_tex, uv2).r;
+	float n = n1 * n2;
+	ALBEDO = mix(vec3(0.03, 0.13, 0.16), vec3(0.22, 0.36, 0.40), n);
+	ROUGHNESS = 0.06;
+	METALLIC = 0.15;
+	SPECULAR = 0.7;
+	NORMAL_MAP = normalize(vec3(n1 - 0.5, n2 - 0.5, 1.6)) * 0.5 + 0.5;
+	float edge = smoothstep(0.0, 0.12, UV.y) * smoothstep(1.0, 0.88, UV.y);
+	ALPHA = 0.82 * edge + 0.05;
+}
+"""
+	water_mat = ShaderMaterial.new()
+	water_mat.shader = sh
+	var nt := NoiseTexture2D.new()
+	var nn := FastNoiseLite.new()
+	nn.frequency = 0.05
+	nt.noise = nn
+	nt.seamless = true
+	water_mat.set_shader_parameter("noise_tex", nt)
+	mi.material_override = water_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	# Kütük köprü
+	var bx := 4.0
+	var bz := river_z(bx)
+	var by := maxf(base_height_at(bx, bz - 5.5), base_height_at(bx, bz + 5.5))
+	add_box(self, Vector3(bx, by + 0.1, bz), Vector3(1.6, 0.2, 11.0), mat(Color(0.3, 0.21, 0.13)))
+
+
+## Mini harita için üstten görünüş görüntüsü (128x128)
+func _build_map_image() -> void:
+	map_image = Image.create(N, N, false, Image.FORMAT_RGB8)
+	for iz in N:
+		for ix in N:
+			var x := float(ix - HALF)
+			var z := float(iz - HALF)
+			var h := base_heights[_idx(ix, iz)]
+			var c := Color(0.2, 0.33, 0.14).lerp(Color(0.5, 0.5, 0.42), clampf((h + 4.0) / 16.0, 0.0, 1.0))
+			if river_dist(x, z) < 3.2:
+				c = Color(0.15, 0.35, 0.55)
+			if Vector2(x, z).distance_to(RUIN_CENTER) < 5.0 or Vector2(x, z).distance_to(HUT) < 3.0:
+				c = Color(0.55, 0.5, 0.42)
+			if Vector2(x, z).distance_to(CAVE + Vector2(-4, 0)) < 4.0:
+				c = Color(0.3, 0.3, 0.32)
+			map_image.set_pixel(ix, iz, c)
+
+
 func build_entrance() -> void:
 	if entrance_node != null:
 		return
 	var t: Dictionary = chamber_target
 	entrance_node = Node3D.new()
 	entrance_node.name = "Entrance"
-	var y := height_at(t["x"], t["z"])
-	entrance_node.position = Vector3(t["x"], y, t["z"])
+	entrance_node.position = Vector3(t["x"], height_at(t["x"], t["z"]), t["z"])
 	add_child(entrance_node)
 	var stone := mat(Color(0.40, 0.38, 0.34), 0.95)
 	add_box(entrance_node, Vector3(0, 0.02, 0), Vector3(1.3, 0.04, 1.3), mat(Color(0.01, 0.01, 0.01)), false)
