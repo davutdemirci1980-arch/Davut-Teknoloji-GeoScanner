@@ -36,6 +36,8 @@ const EQUIPMENT := {
 	"generator": {"name": "Jeneratör ve Şarj İstasyonu", "desc": "Kampta cihaz bataryasını şarj eder (çadır gerekir).", "price": 1200, "level": 3},
 	"atv": {"name": "ATV", "desc": "Hızlı ulaşım. Sürerken dedektör ve kazı kapalı.", "price": 3500, "level": 4},
 	"drone": {"name": "Keşif Drone'u", "desc": "Havadan keşif: haritanın gizli bölümlerini açar (60 sn uçuş).", "price": 2500, "level": 6},
+	"breaker": {"name": "Hidrolik Kırıcı", "desc": "Ana kayayı kazmadan ~2.5 kat hızlı kırar; yumuşak toprakta verimsiz. Alet düğmesiyle seçilir.", "price": 2200, "level": 4},
+	"excavator": {"name": "Mini Ekskavatör", "desc": "Geniş ve hızlı kazı (1.8× çap), az enerji. Kayayı kıramaz. Alet düğmesiyle seçilir.", "price": 6000, "level": 7},
 	"laptop": {"name": "Taşınabilir Analiz Bilgisayarı", "desc": "Analiz ekranında 4D: derinlik katmanlarını zaman içinde oynatır.", "price": 1500, "level": 3},
 }
 const HQ_PRICES := [2500, 6000, 15000]   # merkez binası seviye 1..3
@@ -119,7 +121,7 @@ var total_found := 0
 # Faz 2
 var xp := 0
 var energy := MAX_ENERGY
-var durability := {"detector": 100.0, "shovel": 100.0, "pickaxe": 100.0, "gradiometer": 100.0}
+var durability := {"detector": 100.0, "shovel": 100.0, "pickaxe": 100.0, "gradiometer": 100.0, "breaker": 100.0, "excavator": 100.0}
 var owned_detectors: Array = ["gh1"]
 var detector := "gh1"
 var has_gradiometer := true
@@ -849,7 +851,7 @@ func reset_game() -> void:
 	total_found = 0
 	xp = 0
 	energy = MAX_ENERGY
-	durability = {"detector": 100.0, "shovel": 100.0, "pickaxe": 100.0, "gradiometer": 100.0}
+	durability = {"detector": 100.0, "shovel": 100.0, "pickaxe": 100.0, "gradiometer": 100.0, "breaker": 100.0, "excavator": 100.0}
 	owned_detectors = ["gh1"]
 	detector = "gh1"
 	has_gradiometer = true

@@ -612,7 +612,7 @@ func _refresh_stats() -> void:
 	var b := GameState.xp_for(lv + 1)
 	xp_bar.value = 100.0 * (GameState.xp - a) / maxf(1.0, b - a)
 	energy_bar.value = GameState.energy
-	tool_btn.text = "Kazma" if GameState.tool == "pickaxe" else "Kürek"
+	tool_btn.text = {"shovel": "Kürek", "pickaxe": "Kazma", "breaker": "Kırıcı", "excavator": "Ekskavatör"}[GameState.tool]
 	var d: Dictionary = GameState.durability
 	dur_lbl.text = "Dayanıklılık  Dedektör %%%d · Kürek %%%d%s" % [int(d["detector"]), int(d["shovel"]),
 		(" · Kazma %%%d" % int(d["pickaxe"])) if GameState.has_pickaxe else ""]
@@ -680,7 +680,11 @@ func update_detector(s: float, t, on: bool, hole: float, underground: bool) -> v
 		info_lbl.text = "%s%s" % [r["guess"], "  ◆ MERKEZ" if s > 0.85 else ""]
 		depth_lbl.text = "Tahmini derinlik: %.1f m" % r["depth"]
 		return
-	depth_lbl.text = ("Çukur: %.1f m (%s)" % [hole, World.LAYERS[World.layer_index(hole)]["name"]]) if hole > 0.05 else ""
+	depth_lbl.text = ""
+	if hole > 0.05:
+		var cp: Vector3 = main.coil_pos()
+		depth_lbl.text = "Çukur: %.1f m (%s) · %.1f m³%s" % [hole, World.LAYERS[main.world.layer_index_at(cp.x, cp.z, hole)]["name"],
+			main.world.hole_volume(cp.x, cp.z), " · SU/ÇAMUR" if main.world.in_groundwater(cp.x, cp.z) else ""]
 
 
 func set_interact(text: String) -> void:
@@ -871,7 +875,9 @@ func open_shop() -> void:
 					main.play_chime())
 	_label(shop_list, "Kazı derinliği: %.1f m · Tarama: %s" % [GameState.max_dig_depth(), ", ".join(GameState.scan_sizes().map(func(s): return "%d×%d" % [s, s]))], 15)
 	_section("Onarım")
-	for item in [["detector", "Dedektör"], ["shovel", "Kürek"], ["pickaxe", "Kazma"], ["gradiometer", "Gradyometre"]]:
+	for item in [["detector", "Dedektör"], ["shovel", "Kürek"], ["pickaxe", "Kazma"], ["gradiometer", "Gradyometre"], ["breaker", "Kırıcı"], ["excavator", "Ekskavatör"]]:
+		if item[0] in ["breaker", "excavator"] and not GameState.equipment.has(item[0]):
+			continue
 		if item[0] == "pickaxe" and not GameState.has_pickaxe:
 			continue
 		if item[0] == "gradiometer" and not GameState.has_gradiometer:

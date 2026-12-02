@@ -44,7 +44,11 @@ const LAYERS := [
 	{"name": "Toprak", "until": 0.7, "hard": 1.0, "color": Color(0.33, 0.22, 0.13)},
 	{"name": "Taşlı katman", "until": 1.6, "hard": 2.0, "color": Color(0.36, 0.31, 0.25)},
 	{"name": "Ana kaya", "until": 99.0, "hard": 3.5, "color": Color(0.42, 0.41, 0.39)},
+	{"name": "Kum", "until": 1.2, "hard": 0.6, "color": Color(0.74, 0.62, 0.40)},
+	{"name": "Çakıl", "until": 1.4, "hard": 1.6, "color": Color(0.50, 0.47, 0.42)},
 ]
+const SPOIL_BULK := 1.25          # kazılan toprak kabarır: yığın hacmi = çukur hacmi × 1.25
+const MUD_COLOR := Color(0.20, 0.15, 0.10)
 
 var heights := PackedFloat32Array()
 var base_heights := PackedFloat32Array()
@@ -52,6 +56,8 @@ var targets: Array = []
 var minerals: Array = []
 var voids: Array = []        # [{aabb: AABB, name, room}]
 var chunk_meshes: Array = []
+var water_mesh: MeshInstance3D
+var last_removed := 0.0       # son kazı darbesinde çıkan hacim (m³)
 var terrain_mat: StandardMaterial3D
 var foliage_mat: ShaderMaterial
 var water_mat: ShaderMaterial
@@ -97,6 +103,7 @@ func generate() -> void:
 	_build_river()
 	_build_biomes()
 	_build_map_image()
+	rebuild_water()
 	if GameState.chamber_open and chamber_target != null:
 		build_entrance()
 
@@ -150,6 +157,84 @@ func base_height_at(x: float, z: float) -> float:
 
 func hole_depth_at(x: float, z: float) -> float:
 	return maxf(0.0, base_height_at(x, z) - height_at(x, z))
+
+## Konuma bağlı katman: çölde üstte kum, akarsu yakınında çakıl bandı, altta hep ana kaya
+func layer_index_at(x: float, z: float, depth: float) -> int:
+	var li := layer_index(depth)
+	if li == 2:
+		return 2
+	if Vector2(x, z).distance_to(DESERT) < DESERT_R and depth < 1.2:
+		return 3
+	if river_dist(x, z) < 9.0 and depth >= 0.5:
+		return 4
+	return li
+
+
+## Yeraltı su tablası derinliği (m): akarsu/göl yakınında sığ, çölde çok derin
+func water_table(x: float, z: float) -> float:
+	var wt := 2.3
+	wt = minf(wt, lerpf(0.9, 2.3, clampf((river_dist(x, z) - 3.5) / 12.0, 0.0, 1.0)))
+	if lake_r > 0.0:
+		wt = minf(wt, lerpf(1.0, 2.3, clampf((Vector2(x, z).distance_to(lake_center) - lake_r) / 10.0, 0.0, 1.0)))
+	if Vector2(x, z).distance_to(DESERT) < DESERT_R:
+		wt = 5.0
+	return wt
+
+
+func in_groundwater(x: float, z: float) -> bool:
+	return hole_depth_at(x, z) > water_table(x, z) + 0.03
+
+
+## Çukurun toplam hacmi (m³, 1 m ızgara): merkez etrafında taban altındaki kısım
+func hole_volume(x: float, z: float, r := 5.0) -> float:
+	var v := 0.0
+	var gx := x + HALF
+	var gz := z + HALF
+	for iz in range(int(gz - r), int(gz + r) + 1):
+		for ix in range(int(gx - r), int(gx + r) + 1):
+			if ix < 0 or iz < 0 or ix > N or iz > N:
+				continue
+			v += maxf(0.0, base_heights[_idx(ix, iz)] - heights[_idx(ix, iz)])
+	return v
+
+
+## Su tablasının altına inen hücrelere su yüzeyi (tek mesh, kayıttan da yeniden kurulur)
+func rebuild_water() -> void:
+	if water_mesh == null:
+		water_mesh = MeshInstance3D.new()
+		water_mesh.name = "Groundwater"
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.25, 0.2, 0.12, 0.85)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.roughness = 0.08
+		mat.metallic_specular = 0.9
+		water_mesh.material_override = mat
+		add_child(water_mesh)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 0
+	for iz in range(1, N):
+		for ix in range(1, N):
+			var i := _idx(ix, iz)
+			if base_heights[i] - heights[i] < 0.85:
+				continue
+			var x := float(ix - HALF)
+			var z := float(iz - HALF)
+			var wt := water_table(x, z)
+			var wy := base_heights[i] - wt
+			if heights[i] >= wy:
+				continue
+			var e := 0.6
+			st.set_normal(Vector3.UP)
+			st.add_vertex(Vector3(x - e, wy, z - e))
+			st.add_vertex(Vector3(x + e, wy, z - e))
+			st.add_vertex(Vector3(x + e, wy, z + e))
+			st.add_vertex(Vector3(x - e, wy, z - e))
+			st.add_vertex(Vector3(x + e, wy, z + e))
+			st.add_vertex(Vector3(x - e, wy, z + e))
+			n += 1
+	water_mesh.mesh = st.commit() if n > 0 else null
+
 
 static func layer_index(depth: float) -> int:
 	for i in LAYERS.size():
@@ -305,8 +390,12 @@ func _vertex_color(ix: int, iz: int, n: Vector3) -> Color:
 		grass = grass.lerp(Color(0.32, 0.3, 0.22), 0.6)
 	var dug := base_heights[_idx(ix, iz)] - heights[_idx(ix, iz)]
 	if dug > 0.02:
-		var dirt: Color = LAYERS[layer_index(dug)]["color"]
+		var dirt: Color = LAYERS[layer_index_at(x, z, dug)]["color"]
+		if dug > water_table(x, z) - 0.25:
+			dirt = MUD_COLOR      # su tablasına yakın: ıslak çamur
 		grass = grass.lerp(dirt, clampf(dug * 6.0, 0.0, 1.0))
+	elif dug < -0.03:
+		grass = grass.lerp(LAYERS[0]["color"].lightened(0.08), clampf(-dug * 5.0, 0.0, 0.9))   # kazı yığını
 	return grass
 
 
@@ -359,7 +448,7 @@ func _build_collision() -> void:
 
 # --- Kazı ---
 ## Dönüş: "ok", "max", "edge", "water"
-func dig(p: Vector3, step: float, maxd: float) -> String:
+func dig(p: Vector3, step: float, maxd: float, rad_mul := 1.0) -> String:
 	if absf(p.x) > 48 or absf(p.z) > 48:
 		return "edge"
 	if river_dist(p.x, p.z) < 3.5:
@@ -368,7 +457,8 @@ func dig(p: Vector3, step: float, maxd: float) -> String:
 	var target_depth := minf(cur + step, maxd)
 	if target_depth - cur < 0.02:
 		return "max"
-	var rad := 1.0 + target_depth * 0.75
+	var rad := (1.0 + target_depth * 0.75) * rad_mul
+	var removed := 0.0
 	var gx := p.x + HALF
 	var gz := p.z + HALF
 	var dirty := {}
@@ -383,14 +473,64 @@ func dig(p: Vector3, step: float, maxd: float) -> String:
 			var i := _idx(ix, iz)
 			var nh := base_heights[i] - target_depth * prof
 			if nh < heights[i]:
+				removed += heights[i] - nh
 				heights[i] = nh
 				for ddz in [-1, 0, 1]:
 					for ddx in [-1, 0, 1]:
 						dirty[Vector2i(clampi((ix + ddx) / CH, 0, NC - 1), clampi((iz + ddz) / CH, 0, NC - 1))] = true
+	last_removed = removed
+	_deposit_spoil(gx, gz, rad, removed * SPOIL_BULK, dirty)
 	for k in dirty.keys():
 		_rebuild_chunk(k.x, k.y)
 	height_shape.map_data = heights
+	if target_depth > 0.8:
+		rebuild_water()
 	return "ok"
+
+
+## Çıkan toprak çukurun kenarına (rad..rad+1.8 halkası) yığılır; hacim korunur (kabarma payıyla).
+## Kazılmış hücrelere ve akarsuya dökülmez; hücre başına en fazla 0.7 m.
+func _deposit_spoil(gx: float, gz: float, rad: float, vol: float, dirty: Dictionary) -> void:
+	if vol <= 0.0:
+		return
+	var cells := []
+	var wsum := 0.0
+	var r2 := rad + 1.8
+	for iz in range(int(gz - r2) - 1, int(gz + r2) + 2):
+		for ix in range(int(gx - r2) - 1, int(gx + r2) + 2):
+			if ix < 1 or iz < 1 or ix > N - 1 or iz > N - 1:
+				continue
+			var d := Vector2(ix - gx, iz - gz).length()
+			if d < rad or d > r2:
+				continue
+			var i := _idx(ix, iz)
+			if heights[i] < base_heights[i] - 0.02 or river_dist(ix - HALF, iz - HALF) < 3.5:
+				continue
+			var w := 1.0 - (d - rad) / 1.8
+			cells.append([i, w, ix, iz])
+			wsum += w
+	if wsum <= 0.0:
+		return
+	for c in cells:
+		var i: int = c[0]
+		var add := minf(vol * c[1] / wsum, 0.7 - (heights[i] - base_heights[i]))
+		if add <= 0.0:
+			continue
+		heights[i] += add
+		dirty[Vector2i(clampi(c[2] / CH, 0, NC - 1), clampi(c[3] / CH, 0, NC - 1))] = true
+
+
+## Yığın hacmi (zemin üstü kısım)
+func spoil_volume(x: float, z: float, r := 7.0) -> float:
+	var v := 0.0
+	var gx := x + HALF
+	var gz := z + HALF
+	for iz in range(int(gz - r), int(gz + r) + 1):
+		for ix in range(int(gx - r), int(gx + r) + 1):
+			if ix < 0 or iz < 0 or ix > N or iz > N:
+				continue
+			v += maxf(0.0, heights[_idx(ix, iz)] - base_heights[_idx(ix, iz)])
+	return v
 
 
 func check_found(p: Vector3):

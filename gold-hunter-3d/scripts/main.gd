@@ -40,6 +40,7 @@ var npcs: Npcs
 var vehicles: Vehicles
 var quest: QuestEngine
 var _quest_t := 0.0
+var _mud_warned := false
 var reverb: AudioEffectReverb
 var _fog_t := 0.0
 var _region_t := 0
@@ -247,16 +248,21 @@ func toggle_detector() -> void:
 	ui.toast("Dedektör açıldı." if detector_on else "Dedektör kapatıldı.")
 
 
+const TOOL_NAMES := {"shovel": "Kürek", "pickaxe": "Kazma", "breaker": "Hidrolik Kırıcı", "excavator": "Mini Ekskavatör"}
+
 func toggle_tool() -> void:
-	if GameState.tool == "shovel":
-		if not GameState.has_pickaxe:
-			ui.toast("Kazman yok. Mağazadan %d Akçe'ye alabilirsin." % GameState.PICKAXE_PRICE)
-			return
-		GameState.tool = "pickaxe"
-	else:
-		GameState.tool = "shovel"
+	var order := ["shovel"]
+	if GameState.has_pickaxe:
+		order.append("pickaxe")
+	for e in ["breaker", "excavator"]:
+		if GameState.equipment.has(e):
+			order.append(e)
+	if order.size() == 1:
+		ui.toast("Kazman yok. Mağazadan %d Akçe'ye alabilirsin." % GameState.PICKAXE_PRICE)
+		return
+	GameState.tool = order[(order.find(GameState.tool) + 1) % order.size()]
 	GameState.stats_changed.emit()
-	ui.toast("Alet: %s" % ("Kazma" if GameState.tool == "pickaxe" else "Kürek"))
+	ui.toast("Alet: %s" % TOOL_NAMES[GameState.tool])
 
 
 ## Hedefin VDI ve metal tahmini; cihazın ayrım gücüne göre hata payı.
@@ -397,28 +403,36 @@ func do_dig() -> void:
 		return
 	var tool: String = GameState.tool
 	if GameState.durability[tool] <= 0.0:
-		ui.toast("%s kırık! Mağazadan onar." % ("Kazma" if tool == "pickaxe" else "Kürek"))
+		ui.toast("%s kırık! Mağazadan onar." % TOOL_NAMES[tool])
 		return
 	var p := coil_pos()
 	var depth := world.hole_depth_at(p.x, p.z)
-	var layer := World.layer_index(depth)
-	if layer == 2 and tool == "shovel":
-		ui.toast("Ana kayaya ulaştın. Kürek işlemiyor, kazmaya geç!")
+	var layer := world.layer_index_at(p.x, p.z, depth)
+	if layer == 2 and tool in ["shovel", "excavator"]:
+		ui.toast("Ana kayaya ulaştın. %s işlemiyor; kazma ya da kırıcıya geç!" % TOOL_NAMES[tool])
 		return
-	var cost := (4.0 if tool == "pickaxe" else 3.0) * GameState.dig_energy_mul()
+	var cost: float = {"shovel": 3.0, "pickaxe": 4.0, "breaker": 5.0, "excavator": 1.5}[tool] * GameState.dig_energy_mul()
 	if not GameState.use_energy(cost):
 		ui.toast("Enerjin bitti! Dinlen ya da enerji içeceği al.")
 		return
 	var hard: float = World.LAYERS[layer]["hard"]
 	var tool_mul := 1.0
-	if tool == "pickaxe":
-		tool_mul = [0.8, 1.8, 3.0][layer]
+	match tool:
+		"pickaxe": tool_mul = [0.8, 1.8, 3.0, 0.7, 2.0][layer]
+		"breaker": tool_mul = [0.5, 2.2, 7.5, 0.4, 2.6][layer]
+		"excavator": tool_mul = 2.2
 	var step := GameState.dig_step() * tool_mul / hard
-	player.swing(tool, func(): _dig_hit(p, step, tool, layer))
+	if world.in_groundwater(p.x, p.z):
+		step *= 0.55
+		if not _mud_warned:
+			_mud_warned = true
+			ui.toast("Yeraltı suyuna ulaştın: çukur çamurla doluyor, kazı yavaşladı.", 4.0)
+	var anim := "pickaxe" if tool in ["pickaxe", "breaker"] else "shovel"
+	player.swing(anim, func(): _dig_hit(p, step, tool, layer))
 
 
 func _dig_hit(p: Vector3, step: float, tool: String, layer: int) -> void:
-	var res := world.dig(p, step, GameState.max_dig_depth())
+	var res := world.dig(p, step, GameState.max_dig_depth(), 1.8 if tool == "excavator" else 1.0)
 	match res:
 		"max":
 			ui.toast("Kürek bu derinliğe inemiyor (%.1f m). Mağazadan geliştir!" % GameState.max_dig_depth())
@@ -436,7 +450,8 @@ func _dig_hit(p: Vector3, step: float, tool: String, layer: int) -> void:
 	if int(GameState.stats["dig"]) % 50 == 0:
 		GameState.check_achievements()
 	GameState.add_xp(1)
-	player.shake = 0.6
+	GameState.stats["dug_m3"] = float(GameState.stats.get("dug_m3", 0.0)) + world.last_removed
+	player.shake = 0.6 if tool != "breaker" else 1.2
 	_emit(dirt_pool, p + Vector3(0, 0.2, 0), World.LAYERS[layer]["color"])
 	var d := world.hole_depth_at(p.x, p.z)
 	if d >= 2.0:

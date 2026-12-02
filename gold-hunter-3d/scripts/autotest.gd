@@ -212,6 +212,7 @@ func run(main) -> void:
 	m.ui.close_all()
 	await lab_tests(gs)
 	await quest_tests()
+	dig_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -317,6 +318,58 @@ func run(main) -> void:
 
 
 # ================= FAZ 3 TESTLERİ =================
+func dig_tests() -> void:
+	var w: World = m.world
+	# Hacim korunumu: çukurdan çıkan toprak kenarda yığın olur (×1.25 kabarma)
+	var pz := Vector3(-30, 0, 20)
+	var hv0 := w.hole_volume(pz.x, pz.z)
+	var sv0 := w.spoil_volume(pz.x, pz.z)
+	for i in 4:
+		w.dig(pz, 0.3, 3.0)
+	var hv := w.hole_volume(pz.x, pz.z) - hv0
+	var sv := w.spoil_volume(pz.x, pz.z) - sv0
+	check("Kazı hacmi ölçülür", hv > 1.0, "%.2f m³" % hv)
+	check("Toprak yığını hacmi korunur (kabarma payıyla)", absf(sv - hv * World.SPOIL_BULK) < hv * 0.15, "çukur %.2f · yığın %.2f" % [hv, sv])
+	var rim := w.height_at(pz.x + 1.0 + 1.2 * 0.75 + 0.6, pz.z) - w.base_height_at(pz.x + 1.0 + 1.2 * 0.75 + 0.6, pz.z)
+	check("Yığın çukurun kenarında yükselir", rim > 0.02, "%.2f m" % rim)
+	# Biyoma göre katmanlar
+	var ds := World.DESERT
+	check("Çölde üst katman kum", w.layer_index_at(ds.x, ds.y, 0.3) == 3)
+	var rp := Vector3.ZERO
+	for zz in range(-40, 40):
+		var d := World.river_dist(10.0, float(zz))
+		if d > 5.0 and d < 7.0:
+			rp = Vector3(10, 0, zz)
+			break
+	check("Akarsu yakınında çakıl bandı", w.layer_index_at(rp.x, rp.z, 0.8) == 4 and w.layer_index_at(rp.x, rp.z, 0.2) == 0)
+	check("Su tablası akarsuya yakın sığ, çölde derin", w.water_table(rp.x, rp.z) < 1.6 and w.water_table(ds.x, ds.y) > 3.0,
+		"%.2f / %.2f" % [w.water_table(rp.x, rp.z), w.water_table(ds.x, ds.y)])
+	for i in 10:
+		w.dig(rp, 0.3, 2.4)
+	check("Su tablasının altında çamur/su", w.in_groundwater(rp.x, rp.z) and w.water_mesh.mesh != null)
+	# Aletler
+	GameState.money += 20000
+	GameState.xp = GameState.xp_for(8)
+	check("Kırıcı ve ekskavatör satın alınır", GameState.buy_equipment("breaker") == "OK" and GameState.buy_equipment("excavator") == "OK")
+	GameState.tool = "pickaxe"
+	m.toggle_tool()
+	check("Alet döngüsü: kırıcı", GameState.tool == "breaker")
+	m.toggle_tool()
+	check("Alet döngüsü: ekskavatör", GameState.tool == "excavator")
+	var ep := Vector3(-25, 0, 32)
+	w.dig(ep, 0.3, 3.0, 1.8)
+	var big := w.hole_volume(ep.x, ep.z, 6.0)
+	var sp := Vector3(-25, 0, 12)
+	w.dig(sp, 0.3, 3.0, 1.0)
+	check("Ekskavatör daha geniş kazar", big > w.hole_volume(sp.x, sp.z, 6.0) * 2.0)
+	m.toggle_tool()
+	m.toggle_tool()
+	GameState.tool = "shovel"
+	GameState.save_game()
+	var h0 := w.heights.duplicate()
+	check("Kazılar ve yığınlar kayda yazılır", GameState.decode_heights(World.VN * World.VN) == h0)
+
+
 func quest_tests() -> void:
 	var q: QuestEngine = m.quest
 	for meth in ["caesar", "atbash", "number"]:
