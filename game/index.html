@@ -21,6 +21,10 @@
   button{background:#c58b2b;color:#1b1410;border:0;padding:8px 12px;border-radius:6px;font-weight:700;cursor:pointer}
   button.sel{outline:3px solid #fff}
   button:disabled{opacity:.4}
+  #talk{display:flex;gap:8px;align-items:center;background:#3a2c20;border:1px solid #c58b2b;border-radius:8px;padding:6px;margin-top:8px;min-height:56px;font-size:.9rem}
+  #talk .av{font-size:2rem}
+  table{width:100%;border-collapse:collapse}td,th{padding:4px;border-bottom:1px solid #5a4430;text-align:left}
+  input{padding:6px;border-radius:6px;border:1px solid #5a4430;background:#1b1410;color:#f3e6c8}
   #modal{position:fixed;inset:0;background:#000c;display:flex;align-items:center;justify-content:center;z-index:9}
   #modalBox{background:#2e231b;border:2px solid #c58b2b;border-radius:12px;padding:20px;max-width:520px;width:92vw;max-height:90vh;overflow:auto}
   #modalBox h2{color:#ffcc55;margin-top:0}
@@ -51,7 +55,10 @@
     <div class="btns">
       <button id="bHint">📜 Elif'e Sor</button>
       <button id="bHelp">❓ Nasıl Oynanır</button>
+      <button id="bScores">🏆 Skorlar</button>
+      <button id="bSound">🔊 Ses</button>
     </div>
+    <div id="talk"><span class="av" id="tAv">🧑‍🔧</span><span id="tTxt">Hadi maceraya!</span></div>
     <div id="log"></div>
   </div>
 </div>
@@ -75,8 +82,48 @@ const LEVELS = [
    items:['Likya Gümüş Sikkesi','Mezar Kabartması','Altın Diadem','Seramik Amfora','Likya Birlik Mührü']},
   {name:'Bölüm 3: Urartu Kalesi',ground:'#8a7a6a',size:16,artifacts:6,energy:90,rivalSpeed:5,traps:7,
    intro:"Dr. Elif: “Son durak! Urartu Kralı'nın Altın Kalkanı burada gömülü. Kara Murat hepsini almadan bul ve müzeye teslim et!”",
-   items:['Urartu Tunç Kemeri','Çivi Yazılı Tablet','Kutsal Kazan','Gümüş Kadeh','Aslan Başlı Hançer','👑 ALTIN KALKAN']}
+   items:['Urartu Tunç Kemeri','Çivi Yazılı Tablet','Kutsal Kazan','Gümüş Kadeh','Aslan Başlı Hançer','Urartu Altın Kalkanı']},
+  {name:'Bölüm 4: Göbeklitepe Ovası',ground:'#a08a55',size:16,artifacts:6,energy:95,rivalSpeed:5,traps:8,
+   intro:"Dr. Elif: “Kara Murat kaçtı ama ipucu bıraktı: Göbeklitepe çevresinde 12 bin yıllık eserler arıyor. Tarihin en eskisi!”",
+   items:['Hayvan Kabartmalı Taş','Obsidyen Bıçak','Taş Kase','Kemik Boncuk Kolye','Akbaba Figürini','T-Sütun Parçası']},
+  {name:'Bölüm 5: Truva Harabeleri',ground:'#9a8a6a',size:18,artifacts:7,energy:110,rivalSpeed:4,traps:10,
+   intro:"Kemal Usta: “Son savaş evlat! Kara Murat Priamos Hazinesi'nin kayıp parçalarını arıyor. Onu burada durduracağız!”",
+   items:['Altın Küpe','Tunç Kalkan Ucu','Gümüş Testi','Altın Taç Yaprağı','Akik Boncuk','Truva Mührü','👑 PRİAMOS HAZİNESİ']}
 ];
+// ===== DİYALOGLAR =====
+const LINES={
+ art:[['elif','Muhteşem! Bu eser müzenin vitrininde parlayacak!'],['davut','GeoScanner yine yanılmadı!'],['kemal','Maşallah evlat, gözün keskin!']],
+ trap:[['kemal','Dikkat! Eskiler hazineyi tuzaksız bırakmazdı!'],['davut','Ah! Bir dahakine derin tarama yapmalıyım.'],['elif','İyi misin Davut? Toprağın altı boşmuş!']],
+ junk:[['davut','Yine hurda... sinyal beni kandırdı.'],['kemal','Bu çivi benim dedemin sabanından olabilir, hehe.']],
+ empty:[['davut','Boş. Taramaya devam.'],['elif','Sabırlı ol, tarih acele etmez.']],
+ cache:[['kemal','Ye evlat, sıcak ekmekle peynir koydum!']],
+ steal:[['murat','Ha ha! Bu da benim koleksiyonuma!'],['murat','Yavaşsın Davut, çok yavaş!'],['murat','Bu eseri Avrupa\'da satacağım!']],
+ fail:[['murat','Lanet olsun, burası boşmuş!'],['murat','Bu cihaz da neymiş Davut, bana da lazım!']],
+ hot:[['davut','Sinyal çok güçlü, tam altımda bir şey var!'],['elif','Bu bölge umut verici görünüyor!']],
+ low:[['kemal','Enerjin azalıyor evlat, idareli kullan!']]
+};
+function say(k){const a=LINES[k];if(!a)return;const [c,t]=a[rnd(a.length)];$('tAv').textContent=CHARS[c].av;$('tTxt').innerHTML=`<b>${CHARS[c].name}:</b> ${t}`}
+// ===== SES =====
+let AC=null,soundOn=true;
+function beep(f,d=.12,type='sine',v=.15,slide=0){if(!soundOn)return;try{AC=AC||new AudioContext();const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime;
+ o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.linearRampToValueAtTime(f+slide,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(AC.destination);o.start(t);o.stop(t+d)}catch(e){}}
+const SFX={
+ scan:s=>{beep(300+s*900,.08,'square',.06);if(s>.6)setTimeout(()=>beep(300+s*900,.08,'square',.06),110)},
+ dig:()=>beep(120,.15,'triangle',.2,-60),
+ art:()=>[523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.15,'triangle',.15),i*100)),
+ trap:()=>beep(200,.5,'sawtooth',.2,-180),
+ junk:()=>beep(250,.1,'square',.08),
+ cache:()=>[392,523].forEach((f,i)=>setTimeout(()=>beep(f,.12),i*90)),
+ steal:()=>[400,300,200].forEach((f,i)=>setTimeout(()=>beep(f,.15,'sawtooth',.1),i*120)),
+ win:()=>[523,659,784,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.2,'triangle',.15),i*140)),
+ lose:()=>[300,250,200,150].forEach((f,i)=>setTimeout(()=>beep(f,.25,'sawtooth',.1),i*180))
+};
+// ===== SKOR TABLOSU =====
+function getScores(){try{return JSON.parse(localStorage.getItem('geoScores')||'[]')}catch(e){return[]}}
+function saveScore(name,sc,lvl){const a=getScores();a.push({name:(name||'Anonim').slice(0,16),sc,lvl,d:new Date().toLocaleDateString('tr-TR')});a.sort((x,y)=>y.sc-x.sc);localStorage.setItem('geoScores',JSON.stringify(a.slice(0,10)))}
+function scoreTable(){const a=getScores();return a.length?`<table><tr><th>#</th><th>İsim</th><th>Puan</th><th>Bölüm</th><th>Tarih</th></tr>${a.map((s,i)=>`<tr><td>${i+1}</td><td>${s.name.replace(/[<>&]/g,'')}</td><td>${s.sc}</td><td>${s.lvl}</td><td>${s.d}</td></tr>`).join('')}</table>`:'<p>Henüz skor yok.</p>'}
+function showScores(){modal(`<h2>🏆 En İyi 10</h2>${scoreTable()}<br><button onclick="closeModal()">Kapat</button>`)}
+function endForm(title,body,again){return `<h2>${title}</h2>${body}<p><b>Toplam puan: ${score}</b></p><p>İsmin: <input id="pName" maxlength="16" placeholder="Davut"> <button onclick="saveScore($('pName').value,score,${lv+1});closeModal();showScores();">Kaydet</button></p><button onclick="${again}">Yeniden Oyna</button>`}
 const JUNK = ['paslı çivi','gazoz kapağı','eski at nalı','konserve kutusu','kırık saban demiri'];
 
 // ===== DURUM =====
@@ -96,7 +143,7 @@ function startLevel(i){
   for(let k=0;k<N;k++)place('junk',{name:JUNK[rnd(JUNK.length)]});
   place('cache'); place('cache');
   $('log').innerHTML='';
-  log(L.intro,'#ffcc55');
+  log(L.intro,'#ffcc55');$('tAv').textContent=L.intro.startsWith('Kemal')?'👴':'👩‍🏫';$('tTxt').innerHTML=L.intro;
   update();draw();
 }
 
@@ -115,7 +162,7 @@ function act(x,y){
   if(tool==='scan'){
     if(!spend(1))return;
     const s=signalAt(x,y);g.scan=s;meter(s);
-    log(`📡 (${x},${y}) sinyal: <b>${Math.round(s*100)}%</b> ${s>.85?'🔥 ÇOK GÜÇLÜ!':s>.6?'Sıcak':s>.3?'Ilık':'Soğuk'}`);
+    SFX.scan(s);if(s>.85)say('hot');log(`📡 (${x},${y}) sinyal: <b>${Math.round(s*100)}%</b> ${s>.85?'🔥 ÇOK GÜÇLÜ!':s>.6?'Sıcak':s>.3?'Ilık':'Soğuk'}`);
   } else if(tool==='deep'){
     if(!spend(6))return;
     for(let j=y-1;j<=y+1;j++)for(let i=x-1;i<=x+1;i++)if(grid[j]&&grid[j][i]&&!grid[j][i].rock){grid[j][i].scan=signalAt(i,j)}
@@ -125,14 +172,14 @@ function act(x,y){
   } else {
     if(g.dug){log('Burası zaten kazıldı.');return}
     if(!spend(3))return;
-    g.dug=true;
+    g.dug=true;SFX.dig();setTimeout(()=>{SFX[g.t]&&SFX[g.t]();say(g.t)},150);
     if(g.t==='art'){found++;score+=g.val;log(`🏺 <b>${g.name}</b> buldun! +${g.val} puan. Dr. Elif: “Müze envanterine kaydediyorum!”`,'#ffcc55')}
     else if(g.t==='trap'){energy=Math.max(0,energy-10);score=Math.max(0,score-50);log('💥 Antik tuzak! Toprak çöktü. -10 enerji, -50 puan.','#e55')}
     else if(g.t==='junk'){score+=5;log(`🔩 Sadece ${g.name}... +5 puan.`)}
     else if(g.t==='cache'){energy+=15;log('🧺 Kemal Usta\'nın erzak sepeti! +15 enerji. “Ye evlat, güç topla!”','#7d7')}
     else log('🕳️ Boş toprak.');
   }
-  moves++;
+  moves++;if(energy<15&&energy>0&&moves%4===0)say('low');
   if(moves%L.rivalSpeed===0)rivalTurn();
   checkEnd();update();draw();
 }
@@ -144,24 +191,25 @@ function rivalTurn(){
   const left=[];for(let y=0;y<N;y++)for(let x=0;x<N;x++){const g=grid[y][x];if(g.t==='art'&&!g.dug)left.push(g)}
   if(!left.length)return;
   // Kara Murat her zaman başarılı olmaz
-  if(Math.random()<.55){const g=left[rnd(left.length)];g.dug=true;g.stolen=true;rivalFound++;
+  if(Math.random()<.55){const g=left[rnd(left.length)];g.dug=true;g.stolen=true;rivalFound++;SFX.steal();say('steal');
     log(`🦹 Kara Murat <b>${g.name}</b> eserini çaldı! “Ha ha, bu benim!”`,'#e88');}
-  else log('🦹 Kara Murat bir yerde kazdı ama eli boş döndü.','#caa');
+  else {say('fail');log('🦹 Kara Murat bir yerde kazdı ama eli boş döndü.','#caa')}
 }
 
 function checkEnd(){
   const total=L.items.length,remain=total-found-rivalFound;
   if(remain===0||energy<1){
     over=true;
-    const win=found>rivalFound;
+    const win=found>rivalFound;if(win&&lv<LEVELS.length-1)SFX.win();
     setTimeout(()=>{
       if(win&&lv<LEVELS.length-1){
         modal(`<h2>✅ ${L.name} tamamlandı!</h2><p>${found} eser buldun, Kara Murat ${rivalFound} eser çaldı.</p><p>Kalan enerji bonusu: +${energy*2}</p><button onclick="score+=${energy*2};closeModal();startLevel(${lv+1})">Sonraki Bölüm ➜</button>`);
       } else if(win){
-        score+=energy*2;
-        modal(`<h2>🏆 TEBRİKLER!</h2><p>${CHARS.davut.av} Davut, GeoScanner ile Anadolu'nun kayıp hazinelerini kurtardı! Eserler müzede sergileniyor, Kara Murat jandarmaya teslim edildi.</p><p><b>Toplam puan: ${score}</b></p><button onclick="score=0;closeModal();startLevel(0)">Yeniden Oyna</button>`);
+        score+=energy*2;SFX.win();
+        modal(endForm('🏆 TEBRİKLER!',`<p>${CHARS.davut.av} Davut, GeoScanner ile Anadolu'nun kayıp hazinelerini kurtardı! Eserler müzede sergileniyor, ${CHARS.murat.av} Kara Murat jandarmaya teslim edildi.</p><p>👩‍🏫 Elif: “Sen gerçek bir tarih kahramanısın!” 👴 Kemal Usta: “Köyümüzün gururu!”</p>`,'score=0;closeModal();startLevel(0)'));
       } else {
-        modal(`<h2>❌ Kaybettin</h2><p>${energy<1?'Enerjin bitti.':''} Kara Murat ${rivalFound}, sen ${found} eser buldun.</p><p>Kemal Usta: “Pes etmek yok evlat, tekrar dene!”</p><button onclick="closeModal();startLevel(${lv})">Bölümü Tekrarla</button>`);
+        SFX.lose();
+        modal(endForm('❌ Kaybettin',`<p>${energy<1?'Enerjin bitti. ':''}Kara Murat ${rivalFound}, sen ${found} eser buldun.</p><p>👴 Kemal Usta: “Pes etmek yok evlat, tekrar dene!”</p><button onclick="closeModal();startLevel(${lv})">Bölümü Tekrarla</button> `,'score=0;closeModal();startLevel(0)'));
       }
     },400);
   }
@@ -206,7 +254,7 @@ cv.addEventListener('pointermove',e=>{const r=cv.getBoundingClientRect();
   draw();if(x>=0&&y>=0&&x<N&&y<N){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(x*cell,y*cell,cell,cell);ctx.lineWidth=1}});
 function setTool(t){tool=t;['bScan','bDig','bDeep'].forEach(b=>$(b).classList.remove('sel'));$({scan:'bScan',dig:'bDig',deep:'bDeep'}[t]).classList.add('sel')}
 $('bScan').onclick=()=>setTool('scan');$('bDig').onclick=()=>setTool('dig');$('bDeep').onclick=()=>setTool('deep');
-$('bHint').onclick=hint;$('bHelp').onclick=()=>help(false);
+$('bHint').onclick=hint;$('bScores').onclick=showScores;$('bSound').onclick=()=>{soundOn=!soundOn;$('bSound').textContent=soundOn?'🔊 Ses':'🔇 Ses'};$('bHelp').onclick=()=>help(false);
 addEventListener('keydown',e=>{if(e.key==='1')setTool('scan');if(e.key==='2')setTool('dig');if(e.key==='3')setTool('deep')});
 
 function modal(h){$('modalBox').innerHTML=h;$('modal').classList.remove('hidden')}
@@ -223,7 +271,7 @@ function help(first){
    <li><b>⛏️ Kaz (3):</b> Kareyi kazar. Eser, hurda, tuzak 💥 veya Kemal Usta'nın erzak sepeti 🧺 çıkabilir.</li>
    <li><b>📜 Elif'e Sor (5):</b> Bir eserin yaklaşık bölgesini söyler (bölümde 2 kez).</li>
    <li>Hurda ve tuzaklar da zayıf sinyal verir — dikkat! Kara Murat birkaç hamlede bir eser çalmaya çalışır.</li>
-   <li>Kara Murat'tan <b>fazla</b> eser bul ve 3 bölümü tamamla! Klavye: 1/2/3 araç seçer.</li>
+   <li>Kara Murat'tan <b>fazla</b> eser bul ve 5 bölümü tamamla (Frig, Likya, Urartu, Göbeklitepe, Truva)! Klavye: 1/2/3 araç seçer.</li>
   </ul>
   <button onclick="closeModal()${first?';startLevel(0)':''}">${first?'Maceraya Başla ➜':'Kapat'}</button>`);
 }
