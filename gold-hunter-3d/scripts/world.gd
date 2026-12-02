@@ -546,6 +546,13 @@ func volume_value(p: Vector3) -> float:
 		var q := p.clamp(a.position, a.end)
 		vd = maxf(vd, exp(-p.distance_to(q) * 2.2))
 	var mn := maxf(0.0, mineral.get_noise_3d(p.x, p.y * 2.0, p.z)) * 0.12
+	# Mineralli toprak: sığ, geniş ve yumuşak (metal kadar keskin değil) pozitif anomali
+	for m in minerals:
+		if m["found"] or absf(m["x"] - p.x) > 4.0 or absf(m["z"] - p.z) > 4.0:
+			continue
+		var dh := Vector2(m["x"] - p.x, m["z"] - p.z).length()
+		var dz := maxf(0.0, (base_height_at(m["x"], m["z"]) - p.y) - 0.3)
+		mn += float(m["strength"]) * 0.45 * exp(-pow(dh / 1.6, 2.0)) * exp(-dz * 1.6)
 	return clampf(metal - vd * 0.9 + mn, -1.0, 1.0)
 
 

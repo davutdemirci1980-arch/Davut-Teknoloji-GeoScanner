@@ -210,6 +210,7 @@ func run(main) -> void:
 	check("13×13 paralel tarama + metal tespiti", ok and gs.samples == 169 and gs.pattern == "parallel" and has_metal, gs.report().split("\n")[3])
 	check("Modül Sv2: 9/11/13 seçenekleri açık", GameState.scan_sizes() == [9, 11, 13])
 	m.ui.close_all()
+	await lab_tests(gs)
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -315,6 +316,82 @@ func run(main) -> void:
 
 
 # ================= FAZ 3 TESTLERİ =================
+func lab_tests(gs: Gradiometer) -> void:
+	m.ui.open_lab()
+	await frames(3)
+	var lab: LabPanel = m.ui.lab
+	check("Lab: tam ekran açıldı", lab.visible and lab.view.scan == gs)
+	for mode in ["2d", "surface", "iso", "volume", "height"]:
+		lab.view.set_mode(mode)
+		await frames(1)
+		check("Lab görünümü %s içerik üretir" % mode, lab.view.content.get_child_count() > 0)
+	var metal := false
+	for a in lab.view.anoms:
+		if a["kind"] == "metal" and a["volume"] > 0.0 and a["depth_bottom"] > a["depth_top"]:
+			metal = true
+	check("Lab: metal anomali ölçüleri (derinlik/hacim)", metal, "%d anomali" % lab.view.anoms.size())
+	# Rank filtresi tekil sıçramayı siler
+	var n := 5
+	var vol := []
+	for x in n:
+		var col := []
+		for y in n:
+			var lay := []
+			for z in 2:
+				lay.append(1.0 if x == 2 and y == 2 and z == 0 else 0.0)
+			col.append(lay)
+		vol.append(col)
+	check("Rank filtresi tekil gürültüyü siler", absf(LabData.rank_filter(vol, n, 2)[2][2][0]) < 0.01)
+	var hp := LabData.fourier_filter(vol, n, 2, "high")
+	var lp := LabData.fourier_filter(vol, n, 2, "low")
+	check("Fourier: alçak geçiren yayar, yüksek geçiren tepeyi korur", lp[2][2][0] < 0.9 and lp[2][1][0] > 0.0 and hp[2][2][0] > 0.5,
+		"lp=%.2f hp=%.2f" % [lp[2][2][0], hp[2][2][0]])
+	check("Paletler farklı renk verir", LabData.palette("rainbow", 0.8) != LabData.palette("rainbow2", 0.8) and LabData.palette("rainbow", -0.8) != LabData.palette("rainbow", 0.8))
+	# Boşluk (tünel) ve mineral sınıflandırması
+	var v2 := []
+	for x in 10:
+		var col := []
+		for y in 10:
+			var lay := []
+			for z in 4:
+				var val := 0.0
+				if y == 2 and z == 2:
+					val = -0.8
+				if x >= 6 and y >= 6 and z == 0:
+					val = 0.3
+				lay.append(val)
+			col.append(lay)
+		v2.append(col)
+	var kinds := {}
+	for a in LabData.anomalies(v2, 10, 4, 0.45):
+		kinds[a["label"]] = true
+	check("Anomali türleri: tünel ve mineral ayrılır", kinds.has("Tünel") and kinds.has("Mineral (sığ, yaygın)"), str(kinds.keys()))
+	lab.view.slice_axis = "z"
+	lab.view.slice_pos = 1
+	lab.view.set_mode("volume")
+	var full_v: int = lab.view.content.get_child_count()
+	check("Lab: Z kesiti üretildi", full_v > 0)
+	lab.view.slice_axis = ""
+	lab.view.isolate = 0
+	lab.view.rebuild()
+	lab.view.isolate = -1
+	var csv := LabData.to_csv(gs)
+	check("CSV: başlık + 169 satır", csv.split("\n").size() == 170 and csv.begins_with("cizgi,nokta"))
+	var msg := lab.export_csv()
+	check("CSV dosyası yazıldı", msg.begins_with("CSV kaydedildi"), msg)
+	var n0 := GameState.saved_scans.size()
+	lab.save_scan()
+	var back := LabData.deserialize(GameState.saved_scans[-1])
+	check("Tarama kaydı ve geri yükleme birebir", GameState.saved_scans.size() == n0 + 1 and back.size == gs.size \
+		and absf(float(back.volume[3][4][5]) - float(gs.volume[3][4][5])) < 0.0001)
+	check("Karşılaştırma: aynı alan değişmemiş", "değişmemiş" in LabData.compare(gs, back))
+	lab._fill()
+	await frames(2)
+	check("Lab paneli kontrolleri oluştu", lab.side.get_child_count() > 20)
+	lab.close()
+	GameState.saved_scans.clear()
+
+
 func phase3() -> void:
 	var w: World = m.world
 	GameState.add_money(200000)

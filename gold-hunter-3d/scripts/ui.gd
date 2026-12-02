@@ -80,6 +80,7 @@ var calibrating := false
 var career_tab := "quests"
 var _an4d_t := 0.0
 var an4d := false
+var lab: LabPanel
 
 
 func _ready() -> void:
@@ -118,6 +119,10 @@ func _ready() -> void:
 	_btn(settings_modal.get_node("V"), "Kaydet ve Ana Menüye Dön", func(): main.to_menu(), Vector2(0, 56))
 	_build_help()
 	_build_phase3()
+	lab = LabPanel.new()
+	lab.main = main
+	root.add_child(lab)
+	touch_blockers.append(lab)
 	GameState.money_changed.connect(_refresh_stats)
 	GameState.stats_changed.connect(_refresh_stats)
 	GameState.message.connect(func(t): toast(t, 4.0))
@@ -308,6 +313,7 @@ func _build_actions() -> void:
 	scan_row2.add_theme_constant_override("separation", 8)
 	box.add_child(scan_row2)
 	_btn(scan_row2, "Analiz", func(): open_analysis(), Vector2(70, 54))
+	_btn(scan_row2, "Lab", func(): open_lab(), Vector2(56, 54))
 	det_btn = _btn(scan_row2, "Dedektör", func(): main.toggle_detector(), Vector2(92, 54))
 	_btn(scan_row2, "Zıpla", func(): main.player.jump_req = true, Vector2(60, 54))
 	var row3 := HBoxContainer.new()
@@ -524,6 +530,7 @@ func _build_analysis_panel() -> void:
 		if an4d and an_view.mode == "surface":
 			an_view.set_mode("2d"), Vector2(60, 50))
 	b4.tooltip_text = "Derinlik katmanlarını zaman içinde oynatır"
+	_btn(modes, "LAB", func(): open_lab(), Vector2(70, 50))
 	_btn(modes, "+", func(): an_view.zoom(0.85), Vector2(48, 50))
 	_btn(modes, "−", func(): an_view.zoom(1.18), Vector2(48, 50))
 	var right := VBoxContainer.new()
@@ -623,8 +630,11 @@ func any_modal_open() -> bool:
 
 
 func _modals() -> Array:
-	return [grad_panel, an_panel, inv_panel, shop_panel, quest_panel, settings_modal, help_panel,
+	var a := [grad_panel, an_panel, inv_panel, shop_panel, quest_panel, settings_modal, help_panel,
 		dev_panel, dialog_panel, camp_panel, hq_panel, inspect_panel]
+	if lab != null:
+		a.append(lab)
+	return a
 
 
 func close_all() -> void:
@@ -1295,3 +1305,14 @@ func region_ratio(rx: int, rz: int) -> float:
 		for x in range(rx * q, (rx + 1) * q):
 			n += GameState.explored[z * GameState.FOG_N + x]
 	return n / float(q * q)
+
+
+func open_lab() -> void:
+	var sc = main.last_scan
+	if (sc == null or not sc.complete) and not GameState.saved_scans.is_empty():
+		sc = LabData.deserialize(GameState.saved_scans[-1])
+	if sc == null or not sc.complete:
+		toast("Laboratuvar için önce bir gradyometre taraması yap.")
+		return
+	close_all()
+	lab.open(sc)
