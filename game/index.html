@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GeoScanner: Kayıp Hazinenin İzinde</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,sans-serif;background:#1b1410;color:#f3e6c8;display:flex;flex-direction:column;align-items:center;min-height:100vh}
+  h1{margin:12px 0 4px;color:#ffcc55;font-size:1.5rem;text-align:center}
+  #hud{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;margin:6px;font-size:.95rem}
+  .pill{background:#2e231b;border:1px solid #5a4430;padding:4px 10px;border-radius:12px}
+  #wrap{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;padding:8px}
+  canvas{background:#6b8f3a;border:3px solid #5a4430;border-radius:8px;touch-action:none;max-width:95vw}
+  #side{width:300px;max-width:95vw}
+  #meter{height:22px;background:#2e231b;border-radius:11px;overflow:hidden;border:1px solid #5a4430}
+  #meterFill{height:100%;width:0;background:linear-gradient(90deg,#3a7,#fc3,#e33);transition:width .15s}
+  #log{background:#2e231b;border:1px solid #5a4430;border-radius:8px;padding:8px;height:230px;overflow-y:auto;font-size:.88rem;margin-top:8px}
+  #log p{margin:3px 0}
+  .btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  button{background:#c58b2b;color:#1b1410;border:0;padding:8px 12px;border-radius:6px;font-weight:700;cursor:pointer}
+  button.sel{outline:3px solid #fff}
+  button:disabled{opacity:.4}
+  #modal{position:fixed;inset:0;background:#000c;display:flex;align-items:center;justify-content:center;z-index:9}
+  #modalBox{background:#2e231b;border:2px solid #c58b2b;border-radius:12px;padding:20px;max-width:520px;width:92vw;max-height:90vh;overflow:auto}
+  #modalBox h2{color:#ffcc55;margin-top:0}
+  .char{display:flex;gap:10px;align-items:flex-start;margin:8px 0}
+  .char .av{font-size:2rem}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<h1>🗺️ GeoScanner: Kayıp Hazinenin İzinde</h1>
+<div id="hud">
+  <span class="pill" id="hLevel"></span>
+  <span class="pill">🔋 Enerji: <b id="hEnergy"></b></span>
+  <span class="pill">💰 Puan: <b id="hScore">0</b></span>
+  <span class="pill">🏺 Eser: <b id="hFound"></b></span>
+  <span class="pill">🦹 Kara Murat: <b id="hRival"></b></span>
+</div>
+<div id="wrap">
+  <canvas id="c" width="560" height="560"></canvas>
+  <div id="side">
+    <div>📡 Sinyal gücü</div>
+    <div id="meter"><div id="meterFill"></div></div>
+    <div class="btns">
+      <button id="bScan" class="sel">📡 Tara (1)</button>
+      <button id="bDig">⛏️ Kaz (3)</button>
+      <button id="bDeep">🔦 Derin Tarama (6)</button>
+    </div>
+    <div class="btns">
+      <button id="bHint">📜 Elif'e Sor</button>
+      <button id="bHelp">❓ Nasıl Oynanır</button>
+    </div>
+    <div id="log"></div>
+  </div>
+</div>
+
+<div id="modal"><div id="modalBox"></div></div>
+
+<script>
+// ===== HİKÂYE & KARAKTERLER =====
+const CHARS = {
+  davut:{av:'🧑‍🔧',name:'Davut',role:'GeoScanner mucidi ve dedektör uzmanı. Oyuncunun kontrol ettiği kahraman.'},
+  elif:{av:'👩‍🏫',name:'Dr. Elif Yıldız',role:'Arkeolog-tarihçi. Eski haritaları okur, ipuçları verir.'},
+  kemal:{av:'👴',name:'Kemal Usta',role:'Yaşlı köylü kazıcı. Toprağı tanır, enerji ikmali yapar.'},
+  murat:{av:'🦹',name:'Kara Murat',role:'Kaçak define avcısı. Eserleri senden önce kapıp yurt dışına satmak istiyor!'}
+};
+const LEVELS = [
+  {name:'Bölüm 1: Frig Vadisi',ground:'#7a9a42',size:12,artifacts:4,energy:70,rivalSpeed:9,traps:3,
+   intro:"Dr. Elif: “Kral Midas'ın kayıp hazinesinin ilk izleri bu vadide. Eski bir tablette 4 eserden bahsediliyor. Kara Murat da burada, acele etmeliyiz!”",
+   items:['Frig Altın Sikkesi','Tunç Fibula','Pişmiş Toprak Mühür','Midas Tableti']},
+  {name:'Bölüm 2: Likya Kayalıkları',ground:'#b59a63',size:14,artifacts:5,energy:80,rivalSpeed:7,traps:5,
+   intro:"Kemal Usta: “Evlat, bu kayalıklarda dedemin anlattığı Likya mezarları var. Ama dikkat et, eski tuzaklar hâlâ çalışıyor!”",
+   items:['Likya Gümüş Sikkesi','Mezar Kabartması','Altın Diadem','Seramik Amfora','Likya Birlik Mührü']},
+  {name:'Bölüm 3: Urartu Kalesi',ground:'#8a7a6a',size:16,artifacts:6,energy:90,rivalSpeed:5,traps:7,
+   intro:"Dr. Elif: “Son durak! Urartu Kralı'nın Altın Kalkanı burada gömülü. Kara Murat hepsini almadan bul ve müzeye teslim et!”",
+   items:['Urartu Tunç Kemeri','Çivi Yazılı Tablet','Kutsal Kazan','Gümüş Kadeh','Aslan Başlı Hançer','👑 ALTIN KALKAN']}
+];
+const JUNK = ['paslı çivi','gazoz kapağı','eski at nalı','konserve kutusu','kırık saban demiri'];
+
+// ===== DURUM =====
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let L,lv=0,grid,N,cell,energy,score=0,found,rivalFound,tool='scan',over=false,moves=0,hintsUsed=0;
+const $=id=>document.getElementById(id);
+
+function log(t,color){const p=document.createElement('p');p.innerHTML=t;if(color)p.style.color=color;$('log').prepend(p);}
+function rnd(n){return Math.floor(Math.random()*n)}
+
+function startLevel(i){
+  lv=i;L=LEVELS[i];N=L.size;cell=cv.width/N;energy=L.energy;found=0;rivalFound=0;moves=0;over=false;hintsUsed=0;
+  grid=[];for(let y=0;y<N;y++){grid.push([]);for(let x=0;x<N;x++)grid[y].push({t:'empty',dug:false,scan:null,rock:Math.random()<.08})}
+  const place=(t,extra)=>{let x,y;do{x=rnd(N);y=rnd(N)}while(grid[y][x].t!=='empty'||grid[y][x].rock);Object.assign(grid[y][x],{t},extra||{});return [x,y]};
+  L.items.forEach((name,k)=>place('art',{name,val:100+k*50+(lv*100)}));
+  for(let k=0;k<L.traps;k++)place('trap');
+  for(let k=0;k<N;k++)place('junk',{name:JUNK[rnd(JUNK.length)]});
+  place('cache'); place('cache');
+  $('log').innerHTML='';
+  log(L.intro,'#ffcc55');
+  update();draw();
+}
+
+// Sinyal: en yakın metal nesneye uzaklık (eser güçlü, hurda zayıf sinyal)
+function signalAt(x,y){
+  let best=0;
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){const g=grid[j][i];if(g.dug)continue;
+    let w=g.t==='art'?1:g.t==='junk'?.55:g.t==='trap'?.4:0;if(!w)continue;
+    const d=Math.hypot(i-x,j-y);best=Math.max(best,w*Math.max(0,1-d/5));}
+  return best;
+}
+
+function act(x,y){
+  if(over)return;const g=grid[y][x];
+  if(g.rock){log('🪨 Burası kaya, işlem yapılamaz.');return}
+  if(tool==='scan'){
+    if(!spend(1))return;
+    const s=signalAt(x,y);g.scan=s;meter(s);
+    log(`📡 (${x},${y}) sinyal: <b>${Math.round(s*100)}%</b> ${s>.85?'🔥 ÇOK GÜÇLÜ!':s>.6?'Sıcak':s>.3?'Ilık':'Soğuk'}`);
+  } else if(tool==='deep'){
+    if(!spend(6))return;
+    for(let j=y-1;j<=y+1;j++)for(let i=x-1;i<=x+1;i++)if(grid[j]&&grid[j][i]&&!grid[j][i].rock){grid[j][i].scan=signalAt(i,j)}
+    const s=signalAt(x,y);meter(s);
+    const ty=grid[y][x].t;
+    log(`🔦 Derin tarama 3x3 alanı haritaladı. Merkez: ${ty==='art'?'<b style="color:#fc3">metal yoğunluğu yüksek, değerli alaşım!</b>':ty==='trap'?'<b style="color:#e55">boşluk ve gerilim tespit edildi — tehlike!</b>':ty==='junk'?'demir parazit':'temiz toprak'}`);
+  } else {
+    if(g.dug){log('Burası zaten kazıldı.');return}
+    if(!spend(3))return;
+    g.dug=true;
+    if(g.t==='art'){found++;score+=g.val;log(`🏺 <b>${g.name}</b> buldun! +${g.val} puan. Dr. Elif: “Müze envanterine kaydediyorum!”`,'#ffcc55')}
+    else if(g.t==='trap'){energy=Math.max(0,energy-10);score=Math.max(0,score-50);log('💥 Antik tuzak! Toprak çöktü. -10 enerji, -50 puan.','#e55')}
+    else if(g.t==='junk'){score+=5;log(`🔩 Sadece ${g.name}... +5 puan.`)}
+    else if(g.t==='cache'){energy+=15;log('🧺 Kemal Usta\'nın erzak sepeti! +15 enerji. “Ye evlat, güç topla!”','#7d7')}
+    else log('🕳️ Boş toprak.');
+  }
+  moves++;
+  if(moves%L.rivalSpeed===0)rivalTurn();
+  checkEnd();update();draw();
+}
+
+function spend(n){if(energy<n){log('🔋 Yetersiz enerji!','#e55');return false}energy-=n;return true}
+function meter(s){$('meterFill').style.width=Math.round(s*100)+'%'}
+
+function rivalTurn(){
+  const left=[];for(let y=0;y<N;y++)for(let x=0;x<N;x++){const g=grid[y][x];if(g.t==='art'&&!g.dug)left.push(g)}
+  if(!left.length)return;
+  // Kara Murat her zaman başarılı olmaz
+  if(Math.random()<.55){const g=left[rnd(left.length)];g.dug=true;g.stolen=true;rivalFound++;
+    log(`🦹 Kara Murat <b>${g.name}</b> eserini çaldı! “Ha ha, bu benim!”`,'#e88');}
+  else log('🦹 Kara Murat bir yerde kazdı ama eli boş döndü.','#caa');
+}
+
+function checkEnd(){
+  const total=L.items.length,remain=total-found-rivalFound;
+  if(remain===0||energy<1){
+    over=true;
+    const win=found>rivalFound;
+    setTimeout(()=>{
+      if(win&&lv<LEVELS.length-1){
+        modal(`<h2>✅ ${L.name} tamamlandı!</h2><p>${found} eser buldun, Kara Murat ${rivalFound} eser çaldı.</p><p>Kalan enerji bonusu: +${energy*2}</p><button onclick="score+=${energy*2};closeModal();startLevel(${lv+1})">Sonraki Bölüm ➜</button>`);
+      } else if(win){
+        score+=energy*2;
+        modal(`<h2>🏆 TEBRİKLER!</h2><p>${CHARS.davut.av} Davut, GeoScanner ile Anadolu'nun kayıp hazinelerini kurtardı! Eserler müzede sergileniyor, Kara Murat jandarmaya teslim edildi.</p><p><b>Toplam puan: ${score}</b></p><button onclick="score=0;closeModal();startLevel(0)">Yeniden Oyna</button>`);
+      } else {
+        modal(`<h2>❌ Kaybettin</h2><p>${energy<1?'Enerjin bitti.':''} Kara Murat ${rivalFound}, sen ${found} eser buldun.</p><p>Kemal Usta: “Pes etmek yok evlat, tekrar dene!”</p><button onclick="closeModal();startLevel(${lv})">Bölümü Tekrarla</button>`);
+      }
+    },400);
+  }
+}
+
+function hint(){
+  if(over)return;
+  if(hintsUsed>=2){log('Dr. Elif: “Bu bölüm için bildiğim her şeyi anlattım.”');return}
+  if(!spend(5))return;hintsUsed++;
+  const left=[];for(let y=0;y<N;y++)for(let x=0;x<N;x++){const g=grid[y][x];if(g.t==='art'&&!g.dug)left.push([x,y])}
+  if(!left.length)return;
+  const [x,y]=left[rnd(left.length)];
+  const q=(x<N/2?'batı':'doğu'),r=(y<N/2?'kuzey':'güney');
+  log(`📜 Dr. Elif (-5 enerji): “Tablete göre bir eser haritanın <b>${r}-${q}</b> bölgesinde, ${y<N/2?'üst':'alt'} yarıda, sütun ${Math.max(0,x-2)}–${Math.min(N-1,x+2)} arasında.”`,'#9cf');
+  update();
+}
+
+// ===== ÇİZİM =====
+function draw(){if(!L)return;
+  ctx.fillStyle=L.ground;ctx.fillRect(0,0,cv.width,cv.height);
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+    const g=grid[y][x],px=x*cell,py=y*cell;
+    if(g.scan!=null&&!g.dug){const s=g.scan;ctx.fillStyle=`rgba(${Math.round(255*s)},${Math.round(200*(1-s))},40,.55)`;ctx.fillRect(px,py,cell,cell)}
+    if(g.dug){ctx.fillStyle='#4a3020';ctx.fillRect(px+2,py+2,cell-4,cell-4)}
+    ctx.strokeStyle='rgba(0,0,0,.15)';ctx.strokeRect(px,py,cell,cell);
+    ctx.font=`${cell*.6}px serif`;ctx.textAlign='center';ctx.textBaseline='middle';
+    const e=g.rock?'🪨':g.dug?(g.stolen?'🦹':g.t==='art'?'🏺':g.t==='trap'?'💥':g.t==='junk'?'🔩':g.t==='cache'?'🧺':''):'';
+    if(e)ctx.fillText(e,px+cell/2,py+cell/2+2);
+  }
+}
+function update(){
+  $('hLevel').textContent=L.name;$('hEnergy').textContent=energy;$('hScore').textContent=score;
+  $('hFound').textContent=`${found}/${L.items.length}`;$('hRival').textContent=rivalFound;
+  $('bDig').disabled=energy<3;$('bDeep').disabled=energy<6;
+}
+
+cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect();
+  const x=Math.floor((e.clientX-r.left)/r.width*N),y=Math.floor((e.clientY-r.top)/r.height*N);
+  if(x>=0&&y>=0&&x<N&&y<N)act(x,y)});
+cv.addEventListener('pointermove',e=>{const r=cv.getBoundingClientRect();
+  const x=Math.floor((e.clientX-r.left)/r.width*N),y=Math.floor((e.clientY-r.top)/r.height*N);
+  draw();if(x>=0&&y>=0&&x<N&&y<N){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(x*cell,y*cell,cell,cell);ctx.lineWidth=1}});
+function setTool(t){tool=t;['bScan','bDig','bDeep'].forEach(b=>$(b).classList.remove('sel'));$({scan:'bScan',dig:'bDig',deep:'bDeep'}[t]).classList.add('sel')}
+$('bScan').onclick=()=>setTool('scan');$('bDig').onclick=()=>setTool('dig');$('bDeep').onclick=()=>setTool('deep');
+$('bHint').onclick=hint;$('bHelp').onclick=()=>help(false);
+addEventListener('keydown',e=>{if(e.key==='1')setTool('scan');if(e.key==='2')setTool('dig');if(e.key==='3')setTool('deep')});
+
+function modal(h){$('modalBox').innerHTML=h;$('modal').classList.remove('hidden')}
+function closeModal(){$('modal').classList.add('hidden')}
+function help(first){
+  modal(`<h2>📖 Hikâye</h2>
+  <p>Anadolu'nun derinliklerinde binlerce yıllık hazineler yatıyor. Genç mucit <b>Davut</b>, geliştirdiği <b>GeoScanner</b> cihazıyla bu eserleri bulup müzeye kazandırmaya kararlı. Ama kaçakçı <b>Kara Murat</b> da peşlerinde!</p>
+  <h2>👥 Karakterler</h2>
+  ${Object.values(CHARS).map(c=>`<div class="char"><span class="av">${c.av}</span><div><b>${c.name}</b><br>${c.role}</div></div>`).join('')}
+  <h2>🎮 Nasıl Oynanır</h2>
+  <ul>
+   <li><b>📡 Tara (1 enerji):</b> Kareye tıkla, sinyal gücünü gör. Kırmızı = yakın, yeşil = uzak.</li>
+   <li><b>🔦 Derin Tarama (6):</b> 3x3 alanı tarar ve merkezde ne olduğunu ipucu olarak söyler.</li>
+   <li><b>⛏️ Kaz (3):</b> Kareyi kazar. Eser, hurda, tuzak 💥 veya Kemal Usta'nın erzak sepeti 🧺 çıkabilir.</li>
+   <li><b>📜 Elif'e Sor (5):</b> Bir eserin yaklaşık bölgesini söyler (bölümde 2 kez).</li>
+   <li>Hurda ve tuzaklar da zayıf sinyal verir — dikkat! Kara Murat birkaç hamlede bir eser çalmaya çalışır.</li>
+   <li>Kara Murat'tan <b>fazla</b> eser bul ve 3 bölümü tamamla! Klavye: 1/2/3 araç seçer.</li>
+  </ul>
+  <button onclick="closeModal()${first?';startLevel(0)':''}">${first?'Maceraya Başla ➜':'Kapat'}</button>`);
+}
+help(true);
+</script>
+</body>
+</html>
