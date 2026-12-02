@@ -170,6 +170,8 @@ var adventure := {}             # aktif macera zinciri (QuestEngine)
 var adv_chain := 0
 var adv_used: Array = []
 var drone_pois: Array = []      # [[x, z, tür]] drone ile işaretlenen ilgi noktaları
+var tutorial_step := -1
+var assist_mul := 1.0           # uyarlanır yardım dedektör çarpanı (kaydedilmez)
 var company := {}               # Company modülü durumu
 var rubble_hits := 0
 
@@ -223,7 +225,7 @@ func detector_range() -> float:
 	var r: float = det()["range"]
 	r *= 0.6 if durability["detector"] <= 0.0 else 1.0
 	r *= lerpf(0.75, 1.2, clampf((sensitivity - 0.5), 0.0, 1.0))
-	return r * (1.0 + skills["dedektor"] * 0.04) * (1.12 if Company.has_rnd("bobin") else 1.0)
+	return r * (1.0 + skills["dedektor"] * 0.04) * (1.12 if Company.has_rnd("bobin") else 1.0) * assist_mul
 
 func is_pi() -> bool:
 	return det().get("tech", "VLF") == "PI"
@@ -614,6 +616,7 @@ func sell_item(idx: int) -> int:
 	inventory.remove_at(idx)
 	add_money(v)
 	progress("sell", v)
+	stats["sold"] = int(stats.get("sold", 0)) + 1
 	inventory_changed.emit()
 	save_game()
 	return v
@@ -727,7 +730,7 @@ func save_game() -> void:
 		"set_rewards": set_rewards, "explored": Marshalls.raw_to_base64(explored.compress(FileAccess.COMPRESSION_DEFLATE)) if explored.size() > 0 else "",
 		"story_step": story_step, "hint_targets": hint_targets, "legend_map": legend_map, "rival_taken": rival_taken,
 		"beat_rivals": beat_rivals, "camp": camp, "atv_pos": atv_pos, "side_quest": side_quest, "earned_total": earned_total,
-		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used, "drone_pois": drone_pois, "company": company,
+		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used, "drone_pois": drone_pois, "company": company, "tutorial_step": tutorial_step,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -831,6 +834,7 @@ func load_game() -> void:
 	adv_used = d.get("adv_used", [])
 	drone_pois = d.get("drone_pois", [])
 	company = d.get("company", {})
+	tutorial_step = int(d.get("tutorial_step", -1))
 	if int(d.get("version", 1)) < 3:
 		earned_total = money
 	loaded = true
@@ -907,6 +911,8 @@ func reset_game() -> void:
 	adv_used = []
 	drone_pois = []
 	company = {}
+	tutorial_step = 0
+	assist_mul = 1.0
 	loaded = false
 	world = null
 	player = null

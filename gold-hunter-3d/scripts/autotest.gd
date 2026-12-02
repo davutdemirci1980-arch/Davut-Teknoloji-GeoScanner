@@ -217,6 +217,7 @@ func run(main) -> void:
 	await company_tests()
 	await photo_tests()
 	await audio_tests()
+	tutorial_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -376,6 +377,53 @@ func drone_tests() -> void:
 		v._drone_step(0.05)
 	check("Drone eve iner (batarya bitmeden)", not v.flying and v.hud == null)
 	v.drone_mode = "camera"
+
+
+func tutorial_tests() -> void:
+	var tu: Tutorial = m.tutor
+	GameState.tutorial_step = 0
+	tu._snapshot()
+	tu._process(0.1)
+	check("Öğretici başlığı görünür", tu.banner.visible and "1/8" in tu.lbl.text)
+	GameState.stats["walk"] = float(GameState.stats["walk"]) + 11.0
+	tu._process(0.1)
+	check("Öğretici: yürüyünce sonraki adım", GameState.tutorial_step == 1)
+	tu._process(0.1)
+	check("Öğretici: sinyal yokken ilerlemez", GameState.tutorial_step == 1)
+	m.cur_signal = 0.8
+	tu._process(0.1)
+	m.cur_signal = 0.0
+	check("Öğretici: güçlü sinyalde ilerler", GameState.tutorial_step == 2)
+	GameState.stats["sold"] = int(GameState.stats.get("sold", 0))
+	GameState.tutorial_step = 7
+	tu._snapshot()
+	GameState.inventory.append({"name": "Test Sikkesi", "value": 50, "rarity": 0})
+	GameState.sell_item(GameState.inventory.size() - 1)
+	tu._process(0.1)
+	check("Öğretici: satış adımı gerçek satışla tamamlanır", tu.done() and not tu.banner.visible)
+	# uyarlanır yardım
+	var r0 := GameState.detector_range()
+	for i in Tutorial.EMPTY_DIGS:
+		tu.on_dig(Vector3(-40, 0, -45))
+	tu._process(0.1)
+	check("Boş kazılar sonrası yardım seviye 1 (+%10 menzil)", tu.assist == 1 and GameState.detector_range() > r0 * 1.05)
+	tu.since_find = Tutorial.ASSIST2_TIME + 1.0
+	tu._process(0.1)
+	var ht = tu.nearest_valuable()
+	check("Uzun süre bulgu yoksa haritada gerçek hedef işaretlenir", tu.assist == 2 and ht != null and tu.hint_target == int(ht["id"]))
+	tu.on_found()
+	tu._process(0.1)
+	check("Bulguda yardım sıfırlanır", tu.assist == 0 and GameState.detector_range() <= r0 * 1.001 and tu.hint_target == -1)
+	GameState.battery = 10.0
+	var recs := tu.recommendations()
+	check("Öneri: düşük batarya", recs.size() > 0 and "Batarya" in recs[0])
+	GameState.battery = 100.0
+	GameState.settings["tutorial"] = false
+	tu.since_find = Tutorial.ASSIST2_TIME + 1.0
+	tu._process(0.1)
+	check("Ayarla kapatılınca yardım ve başlık kapanır", tu.assist == 0 and not tu.banner.visible)
+	GameState.settings["tutorial"] = true
+	tu.since_find = 0.0
 
 
 func audio_tests() -> void:

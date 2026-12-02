@@ -1,4 +1,4 @@
-# GOLD HUNTER 3D — Faz 3
+# GOLD HUNTER 3D — Faz 4
 
 Godot 4.3 (GDScript, GL Compatibility) ile yapılmış, **tamamen kurgusal** bir define avcılığı simülasyonu.
 Harici varlık yok: arazi, modeller, dokular, müzik ve sesler kodla üretilir; oyun tamamen çevrimdışı çalışır.
@@ -24,14 +24,26 @@ Harici varlık yok: arazi, modeller, dokular, müzik ve sesler kodla üretilir; 
 | **Faz 3 – Yeraltı** | Kazmayla açılan çökmüş geçit, su basmış oda (yavaşlatır) + sandık, yankı (reverb) | `underground.gd` |
 | **Faz 3 – Grafik** | Fırtına + yıldırım/gök gürültüsü, otomatik grafik kalitesi düşürme | `atmosphere.gd` |
 | **Faz 3 – Çok oyunculu altyapı** | YALNIZCA sunucu tarafı doğrulama mantığı (parti/davet kodu, ortak kazı, sahiplenme, paylaşım, takas, hile önleme). Ağ katmanı ve sunucu YOK; oyunda çok oyunculu mod sunulmaz | `coop_server.gd` |
+| **Faz 4 – Analiz Laboratuvarı** | Tam ekran 4D voksel lab: 2D Grid, 3D Surface, IsoSurface, Volume, HeightField; Rank (medyan) ve Fourier (alçak/yüksek geçiren) filtreler; Klasik/Rainbow/Rainbow2; X/Y/Z kesit, eşik, şeffaflık; anomali ayırma (metal/tünel/oda/boşluk/mineral) ve derinlik/genişlik/hacim; CSV dışa aktarma; tarama kaydetme ve karşılaştırma | `lab_panel.gd`, `lab_view.gd`, `lab_data.gd` |
+| **Faz 4 – Macera motoru** | Gerçek hedeflere dayanan prosedürel zincirler: şifreli mektup (Kaydırma/Ayna/Sayı), eski parşömen harita, karar (bildir / gizli tut + süre), kazı; tekrar yok | `quest_engine.gd`, `old_map.gd` |
+| **Faz 4 – Kazı fiziği** | Hacim korunumlu kazı yığınları, çölde kum / akarsu yakınında çakıl, konuma bağlı yeraltı suyu (su yüzeyi, çamur, yavaşlama), Hidrolik Kırıcı, Mini Ekskavatör, çukur hacmi | `world.gd`, `main.gd` |
+| **Faz 4 – Restorasyon** | Fırçalama, basılı tutmalı pas giderme (aşırısı patinaya zarar), kırık parça hizalama, 360° inceleme, uzman raporu ve değerleme, müzede sergileme | `restoration.gd`, `restore_panel.gd` |
+| **Faz 4 – Drone** | Canlı kamera + termal / multispektral (bitki indeksi) / topografya görüntüsü (dünya verisinden), ilgi noktası işaretleme, otomatik eve dönüş, 3 seviyeli Drone Paketi | `drone_sensor.gd`, `drone_hud.gd`, `vehicles.gd` |
+| **Faz 4 – Şirket** | Personel ve etkileri, maaş/filo gideri, Ar-Ge laboratuvarı, kurgusal uluslararası görevler, rakip şirket sıralaması, gelir-gider defteri | `company.gd` |
+| **Faz 4 – Kamera** | Fotoğraf modu (arayüz gizli, yörünge kamera, filtreler, vinyet, PNG kaydı), 1./3. şahıs seçimi | `photo_mode.gd`, `player.gd` |
+| **Faz 4 – Ses** | Yüzeye bağlı ayak sesleri, rakip kazılarının 3D sesi, dinamik müzik katmanları, cihazın metin okuma motoruyla isteğe bağlı Türkçe anlatım | `audio_director.gd`, `sfx.gd` |
+| **Faz 4 – Öğrenme** | 8 adımlı öğretici (gerçek eylemlerle ilerler), uyarlanır yardım (boş kazı / uzun süre bulgu yok), duruma göre öneriler | `tutorial.gd` |
 | Performans | Bölgesel ağaç LOD + görünürlük aralığı kırpma, occlusion culling (mağara/yeraltı), parçacık havuzu, dinamik çözünürlük, 30/60 FPS, Düşük/Orta/Yüksek/Ultra | `world.gd`, `atmosphere.gd`, `settings_panel.gd` |
 
-Kayıt `user://gold_hunter_save.json` içinde tutulur (sürüm 3); Faz 1 ve Faz 2 kayıtları otomatik taşınır (eski kayıtlarda hazine yerleri değişmez).
+Kayıt `user://gold_hunter_save.json` içinde tutulur (sürüm 3); Faz 1–3 kayıtları otomatik taşınır, Faz 4 alanları eksikse varsayılanla başlar.
+
+**Faz 4'te olmayanlar (dürüst not):** video kaydı (Godot'un film yazıcısı oyun içinde/Android'de çalışmaz), alan derinliği (GL Compatibility desteklemez), kırıcı ve ekskavatör için ayrı 3D model (kazma/kürek animasyonu kullanılır), yeni yeraltı şehirleri/mekanizmaları, sıcaklığa göre kalite (Android sıcaklık API'si Godot'ta yok; FPS'e göre otomatik kalite var).
 
 ## Çalıştırma / test
 ```bash
 godot --path gold-hunter-3d                                              # menüden oyna
-godot --headless --path gold-hunter-3d res://scenes/main.tscn -- --autotest   # 128 özellik testi
+godot --headless --path gold-hunter-3d res://scenes/main.tscn -- --autotest   # 231 özellik testi
 xvfb-run godot --path gold-hunter-3d res://scenes/main.tscn -- --shots3=/tmp/shots   # Faz 3 ekran görüntüleri
+xvfb-run godot --path gold-hunter-3d res://scenes/main.tscn -- --shots4=/tmp/shots   # Faz 4 ekran görüntüleri
 ```
 APK: `tools/build_apk.sh` (Android SDK + JDK 17) veya GitHub Actions `Gold Hunter 3D APK` iş akışı.

@@ -940,6 +940,11 @@ func open_quests() -> void:
 		_career_tab()
 		quest_panel.visible = true
 		return
+	var recs: Array = main.tutor.recommendations() if main.tutor != null else []
+	if not recs.is_empty():
+		_label(quest_list, "Öneriler", 20, Color(0.6, 1, 0.6))
+		for rc in recs:
+			_label(quest_list, "• " + rc, 16, Color(0.8, 1, 0.8))
 	if not GameState.side_quest.is_empty():
 		_label(quest_list, "Yan görev: " + GameState.side_quest["text"], 17, Color(0.5, 0.8, 1.0))
 	_label(quest_list, "Günlük Görevler (%s)" % GameState.daily_date, 22, Color(1, 0.85, 0.4))

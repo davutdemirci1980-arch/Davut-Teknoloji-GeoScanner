@@ -40,6 +40,7 @@ var npcs: Npcs
 var vehicles: Vehicles
 var quest: QuestEngine
 var audio: AudioDirector
+var tutor: Tutorial
 var _quest_t := 0.0
 var _mud_warned := false
 var reverb: AudioEffectReverb
@@ -97,6 +98,9 @@ func _ready() -> void:
 	audio = AudioDirector.new()
 	audio.main = self
 	add_child(audio)
+	tutor = Tutorial.new()
+	tutor.main = self
+	add_child.call_deferred(tutor)
 	vehicles = Vehicles.new()
 	vehicles.name = "Vehicles"
 	add_child(vehicles)
@@ -468,12 +472,16 @@ func _dig_hit(p: Vector3, step: float, tool: String, layer: int) -> void:
 	var t = world.check_found(p)
 	if t != null:
 		_on_found(t)
+	elif tutor != null:
+		tutor.on_dig(p)
 
 
 func _on_found(t: Dictionary) -> void:
 	t["found"] = true
 	GameState.found_ids.append(int(t["id"]))
 	npcs.on_player_found(t)
+	if tutor != null:
+		tutor.on_found()
 	var am := quest.on_found(t)
 	if am != "":
 		ui.toast(am, 4.5)

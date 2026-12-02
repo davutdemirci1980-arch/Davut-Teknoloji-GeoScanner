@@ -76,6 +76,9 @@ func _draw() -> void:
 			draw_line(m - Vector2(7, 7), m + Vector2(7, 7), Color(1.0, 0.75, 0.1), 3.0)
 			draw_line(m - Vector2(7, -7), m + Vector2(7, -7), Color(1.0, 0.75, 0.1), 3.0)
 			draw_arc(m, 5.0 * sc, 0, TAU, 24, Color(1.0, 0.75, 0.1, 0.7), 1.5)
+		if main != null and main.tutor != null and main.tutor.hint_target == id:
+			var off3 := Vector2(sin(id * 0.7), cos(id * 1.3)) * 5.0
+			draw_arc(_w2m(Vector2(t["x"], t["z"]) + off3, c), 9.0 * sc, 0, TAU, 24, Color(1.0, 0.55, 0.1, 0.95), 2.5)
 		if GameState.side_quest.get("id", -1) == id:
 			var off2 := Vector2(cos(id * 0.9), sin(id * 1.1)) * 3.0
 			draw_arc(_w2m(Vector2(t["x"], t["z"]) + off2, c), 6.0 * sc, 0, TAU, 24, Color(0.4, 0.75, 1.0, 0.95), 2.0)
