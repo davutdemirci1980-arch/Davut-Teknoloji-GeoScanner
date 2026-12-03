@@ -225,6 +225,7 @@ func run(main) -> void:
 	await diag_tests()
 	await controls_tests()
 	await moment_tests()
+	await economy_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -915,6 +916,58 @@ func moment_tests() -> void:
 	check("Toplanır, kamera oyuncuya döner", not tm.active and m.player.cam.current and not m.player.frozen and tm.collected > 0)
 	var f := TreasureMoment.fanfare(3)
 	check("Uygarlığa özgü prosedürel hazine müziği", f.data.size() > 100000 and TreasureMoment.fanfare(1).data != f.data)
+
+
+func economy_tests() -> void:
+	var ec := Economy.e()
+	var gold := {"name": "Altın Külçe", "value": 1000, "kind": ""}
+	var sea_it := {"name": "Batık Amfora", "value": 1000, "kind": "deniz"}
+	check("Kategori ayrımı (altın / deniz / hurda / eser)", Economy.category(gold) == "altin" and Economy.category(sea_it) == "deniz" and Economy.category({"name": "Çivi", "value": 2}) == "hurda" and Economy.category({"name": "x", "value": 300, "kind": "eser"}) == "eser")
+	ec["idx"]["altin"] = 1.0
+	var p0 := Economy.price(gold)
+	ec["idx"]["altin"] = 1.3
+	check("Piyasa endeksi fiyatı değiştirir", Economy.price(gold) > p0 * 1.25)
+	ec["idx"]["altin"] = 1.0
+	Economy.on_sold(gold, 20000)
+	check("Çok satış fiyatı düşürür (arz)", float(ec["idx"]["altin"]) < 1.0)
+	GameState.equipment.append("tekne")
+	var pv := Economy.price(sea_it)
+	check("Liman Borsası: deniz buluntusuna bonus", Economy.set_hub("liman").begins_with("Satışlar") and Economy.price(sea_it) > pv)
+	ec["hub"] = "vadi"
+	GameState.money = 100000
+	var m0 := GameState.money
+	check("Bölge yatırımı", Economy.invest("liman").begins_with("Göl Limanı") and int(ec["inv"]["liman"]) == 1 and GameState.money < m0)
+	Company.c()["rnd_done"].append("bobin")
+	var dmsg := Economy.design("GH-Test", "buyuk", "cok", "karbon")
+	check("Kendi dedektör modeli tasarlanır", dmsg.begins_with("GH-Test tasarlandı") and ec["models"].size() == 1, dmsg)
+	var md: Dictionary = ec["models"][0]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var d_cheap := 0
+	var d_exp := 0
+	for i in 20:
+		md["price"] = int(md["unit_cost"]) * 1.2
+		d_cheap += Economy.model_demand(md, rng)
+		md["price"] = int(md["unit_cost"]) * 2.6
+		d_exp += Economy.model_demand(md, rng)
+	check("Talep fiyata bağlı (ucuz model daha çok satar)", d_cheap > d_exp, "%d / %d" % [d_cheap, d_exp])
+	md["price"] = int(md["unit_cost"]) * 1.5
+	var h0: int = ec["hist"].size()
+	var mon0 := GameState.money
+	GameState.add_money(-50)
+	var msgs := Economy.new_day(int(ec["day"]) + 1)
+	check("Gün dönümü: yatırım getirisi + cihaz satışı + geçmiş kaydı", ec["hist"].size() == h0 + 1 and int(ec["hist"][-1]["exp"]) >= 50 and int(md["sold"]) > 0 and GameState.money != mon0, str(msgs))
+	check("Rakip şirketlerle pazar payı", float(ec["share"]) > 0.0 and float(ec["share"]) < 1.0)
+	GameState.inventory.append({"name": "Altın Yüzük", "value": 220, "kind": "", "rarity": 0})
+	var pe := Economy.price(GameState.inventory[-1])
+	check("Satış piyasa fiyatıyla yapılır", GameState.sell_item(GameState.inventory.size() - 1) == pe)
+	m.ui.hq_tab = "economy"
+	m.ui.open_hq()
+	await frames(2)
+	check("Ekonomi sekmesi + grafikler", m.ui.econ_chart != null and m.ui.econ_chart.point_count() >= 1 and m.ui.econ_chart2.point_count() >= 1 and m.ui.hq_list.get_child_count() > 15)
+	m.ui.hq_tab = "museum"
+	m.ui.close_all()
+	GameState.equipment.erase("tekne")
 
 
 func w_() -> World:

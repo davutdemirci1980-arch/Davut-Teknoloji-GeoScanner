@@ -48,6 +48,7 @@ func setup(m) -> void:
 	_prev_t = GameState.time_of_day
 	quake_timer = randf_range(900.0, 1500.0)
 	atmo.weather_picker = pick_weather
+	Economy.e()
 	_build_particles()
 	_build_puddles()
 	# Kayıttan dünya değişikliklerini geri kur
@@ -401,6 +402,8 @@ func _process(delta: float) -> void:
 	if t < _prev_t - 12.0:     # gece yarısı geçildi → yeni gün
 		GameState.living["day"] = day() + 1
 		apply_season(false)
+		for msg in Economy.new_day(day()):
+			main.ui.toast(msg, 4.0)
 		if day() % DAYS_PER_SEASON == 0:
 			main.ui.toast("Mevsim değişti: %s" % season_name(), 4.0)
 	_prev_t = t

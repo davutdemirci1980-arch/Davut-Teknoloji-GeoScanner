@@ -858,7 +858,7 @@ func open_inventory() -> void:
 		_label(inv_list, "Seviye bonusu: +%%%d" % bonus, 16, Color(0.6, 1.0, 0.6))
 		var total := 0
 		for it in GameState.inventory:
-			total += GameState.sell_price(int(it["value"]))
+			total += Economy.price(it)
 		_btn(inv_list, "Tümünü Sat (%d Akçe)" % total, func():
 			var v := GameState.sell_all()
 			toast("%d Akçe kazandın!" % v)
@@ -869,7 +869,7 @@ func open_inventory() -> void:
 			inv_list.add_child(h)
 			var rar := Catalog.rarity_of(it)
 			var col: Color = Catalog.RARITY_COLORS[rar] if rar > 0 else (Color(1, 0.85, 0.4) if GameState.COLLECTIBLES.has(it["name"]) else Color.WHITE)
-			_label(h, "%s [%s]  —  %d Akçe" % [it["name"], Catalog.RARITY[rar], GameState.sell_price(int(it["value"]))], 18, col)
+			_label(h, "%s [%s]  —  %d Akçe" % [it["name"], Catalog.RARITY[rar], Economy.price(it)], 18, col)
 			var idx := i
 			_btn(h, "İncele", func(): open_inspect(GameState.inventory[idx]), Vector2(96, 48))
 			if Restoration.needs(it):
@@ -1289,7 +1289,7 @@ func open_hq() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 8)
 	hq_list.add_child(tabs)
-	for tb in [["museum", "Müze (%d)" % GameState.museum.size()], ["auction", "Açık Artırma"], ["company", "Şirket"], ["build", "Bina"]]:
+	for tb in [["museum", "Müze (%d)" % GameState.museum.size()], ["auction", "Açık Artırma"], ["company", "Şirket"], ["economy", "Ekonomi"], ["build", "Bina"]]:
 		var tv: String = tb[0]
 		var b := _btn(tabs, tb[1], func():
 			hq_tab = tv
@@ -1343,6 +1343,8 @@ func open_hq() -> void:
 				b.disabled = GameState.auctions.size() >= GameState.auction_slots()
 		"company":
 			_company_tab()
+		"economy":
+			_economy_tab()
 		"build":
 			_label(hq_list, "Merkez seviyesi: %d/3\n• Her seviye: satışlarda +%%5, +1 açık artırma slotu\n• Seviye 2: üst kat · Seviye 3: altın kubbe" % GameState.hq_level, 18)
 			var p := GameState.hq_price()
@@ -1357,6 +1359,89 @@ func open_hq() -> void:
 				open_hq(), Vector2(0, 56))
 			b.disabled = p < 0 or GameState.money < p
 	hq_panel.visible = true
+
+
+var econ_chart: LineChart
+var econ_chart2: LineChart
+
+func _economy_tab() -> void:
+	var ec := Economy.e()
+	_label(hq_list, "Piyasa (bugün)%s" % ("  ·  " + ec["event"] if ec["event"] != "" else ""), 20, Color(1, 0.85, 0.4))
+	var last: Dictionary = ec["idx_hist"][-2] if ec["idx_hist"].size() >= 2 else {}
+	for k in Economy.CATS:
+		var v: float = ec["idx"][k]
+		var arrow := ""
+		if last.has(k):
+			arrow = "▲" if v > float(last[k]) + 0.005 else ("▼" if v < float(last[k]) - 0.005 else "■")
+		_label(hq_list, "%s %s: ×%.2f" % [arrow, Economy.CATS[k], v], 16, Color(0.6, 1, 0.6) if v >= 1.0 else Color(1, 0.6, 0.5))
+	_label(hq_list, "Ticaret merkezi", 20, Color(1, 0.85, 0.4))
+	var hr := HBoxContainer.new()
+	hq_list.add_child(hr)
+	for h in Economy.HUBS:
+		var hh: String = h
+		var b := _btn(hr, Economy.HUBS[h]["name"], func():
+			toast(Economy.set_hub(hh), 3.0)
+			open_hq(), Vector2(230, 50))
+		b.toggle_mode = true
+		b.button_pressed = ec["hub"] == h
+		b.tooltip_text = Economy.HUBS[h]["desc"]
+	_label(hq_list, Economy.HUBS[ec["hub"]]["desc"] + " · komisyon %%%d" % int(float(Economy.HUBS[ec["hub"]]["fee"]) * 100), 14)
+	_label(hq_list, "Bölge yatırımları (günlük getiri + bölge fiyat bonusu)", 20, Color(1, 0.85, 0.4))
+	for r in Economy.REGIONS:
+		var rr: String = r
+		var lv: int = int(ec["inv"].get(r, 0))
+		var h2 := HBoxContainer.new()
+		hq_list.add_child(h2)
+		_label(h2, "%s: seviye %d/5 · getiri %%%.1f/gün" % [Economy.REGIONS[r]["name"], lv, float(Economy.REGIONS[r]["ret"]) * 100 * lv], 16)
+		var b2 := _btn(h2, "Yatır (%d)" % (int(Economy.REGIONS[r]["cost"]) * (lv + 1)) if lv < 5 else "Tam", func():
+			toast(Economy.invest(rr), 3.0)
+			open_hq(), Vector2(170, 48))
+		b2.disabled = lv >= 5
+	_label(hq_list, "Kendi dedektör modellerin (pazar payı %%%.1f)" % (float(ec["share"]) * 100), 20, Color(1, 0.85, 0.4))
+	for i in range(ec["models"].size()):
+		var md: Dictionary = ec["models"][i]
+		var ii: int = i
+		var h3 := HBoxContainer.new()
+		hq_list.add_child(h3)
+		_label(h3, "%s · kalite %.2f · maliyet %d · fiyat %d · satılan %d" % [md["name"], md["q"], md["unit_cost"], md["price"], md["sold"]], 15)
+		_btn(h3, "−%10", func():
+			Economy.set_model_price(ii, int(int(ec["models"][ii]["price"]) * 0.9))
+			open_hq(), Vector2(80, 46))
+		_btn(h3, "+%10", func():
+			Economy.set_model_price(ii, int(int(ec["models"][ii]["price"]) * 1.1))
+			open_hq(), Vector2(80, 46))
+	if ec["models"].size() < 3:
+		var dz := HBoxContainer.new()
+		hq_list.add_child(dz)
+		var sel := {"coil": "dd", "freq": "vlf", "body": "plastik"}
+		for part in [["coil", Economy.COILS], ["freq", Economy.FREQS], ["body", Economy.BODIES]]:
+			var ob := OptionButton.new()
+			ob.custom_minimum_size = Vector2(200, 46)
+			ob.focus_mode = Control.FOCUS_NONE
+			var keys: Array = part[1].keys()
+			for k in keys:
+				ob.add_item(part[1][k][0])
+			var pk: String = part[0]
+			ob.item_selected.connect(func(ix): sel[pk] = keys[ix])
+			dz.add_child(ob)
+		_btn(dz, "Tasarla", func():
+			toast(Economy.design("GH-%d Özel" % (ec["models"].size() + 2), sel["coil"], sel["freq"], sel["body"]), 4.0)
+			open_hq(), Vector2(140, 46))
+	_label(hq_list, "Grafikler (son %d gün)" % Economy.HISTORY, 20, Color(1, 0.85, 0.4))
+	econ_chart = LineChart.new()
+	econ_chart.custom_minimum_size = Vector2(0, 200)
+	hq_list.add_child(econ_chart)
+	econ_chart.set_series("Gelir / Gider (Akçe)", [
+		{"name": "Gelir", "color": Color(0.4, 1, 0.4), "values": ec["hist"].map(func(h): return h["inc"])},
+		{"name": "Gider", "color": Color(1, 0.45, 0.4), "values": ec["hist"].map(func(h): return h["exp"])}])
+	econ_chart2 = LineChart.new()
+	econ_chart2.custom_minimum_size = Vector2(0, 200)
+	hq_list.add_child(econ_chart2)
+	var rows := Company.ranking()
+	econ_chart2.set_series("Şirket değeri ve altın fiyat endeksi", [
+		{"name": "Şirket değeri", "color": Color(1, 0.85, 0.3), "values": ec["hist"].map(func(h): return h["value"])},
+		{"name": "Altın ×1000", "color": Color(0.5, 0.8, 1), "values": ec["idx_hist"].map(func(h): return float(h["altin"]) * 1000.0)}])
+	_label(hq_list, "Rakip şirketler: " + ", ".join(rows.map(func(r): return "%s %d" % [r[0], r[1]])), 14)
 
 
 func _career_tab() -> void:
