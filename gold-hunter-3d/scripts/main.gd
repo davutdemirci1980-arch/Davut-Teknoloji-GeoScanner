@@ -46,6 +46,7 @@ var sea_hud: SeaHud
 var in_sea := false
 var living: LivingWorld
 var controls: Controls
+var moment: TreasureMoment
 var _quest_t := 0.0
 var _mud_warned := false
 var reverb: AudioEffectReverb
@@ -86,6 +87,9 @@ func _ready() -> void:
 	ui = GameUI.new()
 	ui.main = self
 	add_child(ui)
+	moment = TreasureMoment.new()
+	moment.name = "TreasureMoment"
+	add_child(moment)
 	controls = Controls.new()
 	controls.name = "Controls"
 	add_child(controls)
@@ -554,9 +558,10 @@ func _on_found(t: Dictionary) -> void:
 			GameState.add_xp(800)
 			ui.toast("EFSANEVİ HAZİNE! Kayıp Vadi'nin en büyük sırrı...", 6.0)
 		"sandik", "magara":
-			var chest := Underground.make_chest(world, world, pos - Vector3(0, 0.1, 0), 2000 + int(t["id"]), false)
 			var extra: Array = [["Pişmiş Toprak Kandil", 600]] if t["type"] == "magara" else []
-			_open_chest(chest, 3 + randi() % 3, false, extra)
+			var ground := Vector3(pos.x, world.height_at(pos.x, pos.z), pos.z)
+			# Hazine anı: sandık topraktan yükselir, sinematik kamera, fiziksel altınlar
+			moment.play(self, ground, func(): _open_chest(moment.chest, 3 + randi() % 3, false, extra), int(t["id"]) % 6)
 			if t["type"] == "magara":
 				GameState.complete_special("cave")
 			ui.toast("GÖMÜLÜ HAZİNE SANDIĞI!", 4.0)

@@ -224,6 +224,7 @@ func run(main) -> void:
 	await fusion_tests()
 	await diag_tests()
 	await controls_tests()
+	await moment_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -888,6 +889,32 @@ func controls_tests() -> void:
 	GameState.settings = set0
 	c.apply_layout()
 	m.atmo.apply_settings()
+
+
+func moment_tests() -> void:
+	var tm: TreasureMoment = m.moment
+	var t := first_of("sandik")
+	var inv0 := GameState.inventory.size()
+	m._on_found(t)
+	await frames(2)
+	check("Hazine anı: sinematik kamera + müzik + oyuncu kilitli", tm.active and tm.cam.current and tm.music.playing and m.player.frozen)
+	var root: Node3D = tm.chest["node"]
+	var y0 := root.global_position.y
+	await m.get_tree().create_timer(1.0).timeout
+	check("Sandık topraktan yavaşça yükselir", root.global_position.y > y0 + 0.2 and tm._phase == "rise")
+	await m.get_tree().create_timer(1.2).timeout
+	check("Kapak açılır, içi parlar, eşyalar verilir", tm._phase == "open" and tm.glow.light_energy > 0.5 and GameState.inventory.size() > inv0)
+	var b: RigidBody3D = tm.loot[0]
+	var by := b.global_position.y
+	await m.get_tree().create_timer(1.0).timeout
+	check("Fiziksel altın ve mücevherler saçılır (%d)" % tm.loot.size(), tm.loot.size() == TreasureMoment.COIN_N + TreasureMoment.GEM_N and absf(b.global_position.y - by) > 0.05)
+	for i in 300:
+		await frames(1)
+		if not tm.active:
+			break
+	check("Toplanır, kamera oyuncuya döner", not tm.active and m.player.cam.current and not m.player.frozen and tm.collected > 0)
+	var f := TreasureMoment.fanfare(3)
+	check("Uygarlığa özgü prosedürel hazine müziği", f.data.size() > 100000 and TreasureMoment.fanfare(1).data != f.data)
 
 
 func w_() -> World:
