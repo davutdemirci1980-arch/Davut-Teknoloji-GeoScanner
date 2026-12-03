@@ -83,6 +83,7 @@ var career_tab := "quests"
 var _an4d_t := 0.0
 var an4d := false
 var lab: LabPanel
+var holo: HoloRoom
 var restore: RestorePanel
 var photo: PhotoMode
 var adv_method := "caesar"
@@ -129,6 +130,9 @@ func _ready() -> void:
 	lab.main = main
 	root.add_child(lab)
 	touch_blockers.append(lab)
+	holo = HoloRoom.new()
+	root.add_child(holo)
+	touch_blockers.append(holo)
 	restore = RestorePanel.new()
 	restore.ui = self
 	root.add_child(restore)
@@ -651,6 +655,8 @@ func _modals() -> Array:
 		dev_panel, dialog_panel, camp_panel, hq_panel, inspect_panel]
 	if lab != null:
 		a.append(lab)
+	if holo != null:
+		a.append(holo)
 	if restore != null:
 		a.append(restore)
 	return a
@@ -1215,6 +1221,11 @@ func open_camp() -> void:
 
 
 # --- Kâşif Merkezi: müze, açık artırma, bina geliştirme ---
+func open_holo() -> void:
+	close_all()
+	holo.open(main)
+
+
 func open_hq() -> void:
 	close_all()
 	for c in hq_list.get_children():
@@ -1229,6 +1240,7 @@ func open_hq() -> void:
 			open_hq(), Vector2(200, 50))
 		b.toggle_mode = true
 		b.button_pressed = hq_tab == tv
+	_btn(tabs, "Holografik Analiz", func(): open_holo(), Vector2(220, 50))
 	match hq_tab:
 		"museum":
 			_label(hq_list, "Müze bonusu: satışlarda +%%%.1f (eser başına %%0.5, en çok %%25). Son 6 eser binada sergilenir." % (minf(0.25, GameState.museum.size() * 0.005) * 100), 16, Color(0.6, 1, 0.6))

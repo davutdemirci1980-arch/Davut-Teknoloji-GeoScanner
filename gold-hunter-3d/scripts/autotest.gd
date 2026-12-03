@@ -220,6 +220,7 @@ func run(main) -> void:
 	tutorial_tests()
 	await sea_tests()
 	await living_tests()
+	await holo_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -587,6 +588,80 @@ func living_tests() -> void:
 	m.player.cam.v_offset = 0.0
 
 
+func make_scan(tname: String, n: int) -> Gradiometer:
+	var t := first_of(tname)
+	var g := Gradiometer.new()
+	g.setup(Vector3(t["x"], 0, t["z"] + 0.8 + (n - 1) * 0.25 + 0.8), 0.0, n, "parallel", 0.02, w_())
+	for i in g.path.size():
+		g.record(i, w_())
+	g.finish(w_())
+	return g
+
+
+func holo_tests() -> void:
+	var saved := GameState.saved_scans.duplicate()
+	GameState.saved_scans.clear()
+	m.ui.open_holo()
+	await frames(2)
+	var hr: HoloRoom = m.ui.holo
+	var lab_btn := false
+	for c in hr.side.get_children():
+		if c is Button and c.text == "Laboratuvarı Aç":
+			lab_btn = true
+	check("Holo oda: kayıt yoksa sahte hologram yok, Lab'a yönlendirir", hr.visible and hr.scan_a == null and hr.voxel_count() == 0 and lab_btn)
+	var ga := make_scan("kulce", 11)
+	var gb := make_scan("kulce", 11)
+	GameState.saved_scans.append(LabData.serialize(ga, "Külçe A"))
+	GameState.saved_scans.append(LabData.serialize(gb, "Külçe B"))
+	hr.idx_a = 0
+	hr.open(m)
+	await frames(2)
+	check("Holo oda: kayıtlı taramadan hologram (arazi + yeraltı voksel)", hr.scan_a != null and hr.terrain_mesh != null and hr.voxel_count() > 0, "%d voksel" % hr.voxel_count())
+	var terr_ok := hr.terrain_samples.size() > 4
+	for smp in hr.terrain_samples:
+		if absf(w_().height_at(smp[0], smp[1]) - smp[2]) > 0.001 or absf((smp[3] - HoloRoom.HOLO_Y) / hr.k + hr.center.y - smp[2]) > 0.01:
+			terr_ok = false
+	check("Hologram arazisi oyun dünyası yüksekliklerinden (ölçekli)", terr_ok)
+	var expect := LabData.anomalies(hr.scan_a.volume, hr.scan_a.size, Gradiometer.LAYERS, HoloRoom.THR)
+	var metal := false
+	for a in hr.anoms:
+		if a["kind"] == "metal":
+			metal = true
+	check("Anomaliler taramanın kendi verisinden (metal hedef dahil)", hr.anoms.size() == expect.size() and hr.markers.size() == hr.anoms.size() and metal)
+	hr.toggle_band(0)
+	check("Derinlik katmanı kapatılır / açılır", not hr.band_nodes[0].visible and hr.band_nodes[1].visible)
+	hr.toggle_band(0)
+	var y0: float = hr.holo.rotation.y
+	hr._process(0.5)
+	var sw0: float = hr.scan_line.position.x
+	hr._process(0.5)
+	check("Hologram döner, tarama çizgisi hareket eder", hr.holo.rotation.y != y0 and hr.scan_line.position.x != sw0)
+	var d0: float = hr.cam_dist
+	hr.select_anomaly(0)
+	for i in 40:
+		hr._process(0.05)
+	check("Anomali seçilince kamera yakınlaşır + sonuç yazılır/okunur", hr.cam_dist < d0 * 0.6 and "Anomali 1" in hr.info.text and "Derinlik" in hr.subtitle.text)
+	var rep := hr.report()
+	check("Oyun içi analiz raporu (kurgusal, tarama verisinden)", "kurgusal" in rep and ("%d anomali" % hr.anoms.size()) in rep)
+	hr.set_compare(1)
+	await frames(1)
+	check("Çoklu tarama karşılaştırması", hr.scan_b != null and "Karşılaştırma" in hr.info.text)
+	var btns := 0
+	for c in hr.side.get_children():
+		if c is Button or c is HBoxContainer:
+			btns += 1
+	check("Holo kontrol paneli dolu (boş menü yok)", btns >= 6)
+	hr.close()
+	m.ui.open_hq()
+	var has_btn := false
+	for c in m.ui.hq_list.get_child(0).get_children():
+		if c is Button and c.text == "Holografik Analiz":
+			has_btn = true
+	check("Kâşif Merkezi'nde Holografik Analiz düğmesi", has_btn)
+	m.ui.close_all()
+	GameState.saved_scans = saved
+
+
 func w_() -> World:
 	return m.world
 
@@ -594,9 +669,15 @@ func w_() -> World:
 func tutorial_tests() -> void:
 	var tu: Tutorial = m.tutor
 	GameState.tutorial_step = 0
+	m.ui.close_all()
 	tu._snapshot()
 	tu._process(0.1)
-	check("Öğretici başlığı görünür", tu.banner.visible and "1/8" in tu.lbl.text)
+	var open_modals := []
+	for mp in m.ui._modals():
+		if mp.visible:
+			open_modals.append(mp.name)
+	check("Öğretici başlığı görünür", tu.banner.visible and "1/8" in tu.lbl.text,
+		"%s · mağara=%s · modal=%s · foto=%s" % [tu.lbl.text, m.in_cave, str(open_modals), m.ui.photo.visible])
 	GameState.stats["walk"] = float(GameState.stats["walk"]) + 11.0
 	tu._process(0.1)
 	check("Öğretici: yürüyünce sonraki adım", GameState.tutorial_step == 1)
@@ -1755,4 +1836,14 @@ func shots5(main, dir: String) -> void:
 	for i in 20:
 		await frames(1)
 	await snap(dir, "f5_09_deprem_yarik")
+	GameState.saved_scans.append(LabData.serialize(make_scan("kulce", 13), "Külçe alanı"))
+	m.ui.open_holo()
+	var hr: HoloRoom = m.ui.holo
+	for i in 40:
+		await frames(1)
+	await snap(dir, "f5_10_holo_oda")
+	hr.select_anomaly(0)
+	for i in 60:
+		await frames(1)
+	await snap(dir, "f5_11_holo_anomali")
 	m.get_tree().quit()
