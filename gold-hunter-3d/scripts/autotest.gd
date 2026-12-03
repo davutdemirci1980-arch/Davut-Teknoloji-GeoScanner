@@ -231,6 +231,7 @@ func run(main) -> void:
 	await moment_tests()
 	await economy_tests()
 	await ai_tests()
+	await machine_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -1044,6 +1045,107 @@ func ai_tests() -> void:
 	AISocial.give_gift("Neşeli Nermin")
 	check("Hediye ilişkiyi artırır", AISocial.rel("Neşeli Nermin") > before)
 	GameState.relations.clear()
+
+
+func machine_tests() -> void:
+	var mc: Machines = m.machines
+	var pl: Player = m.player
+	for id in Machines.DEFS:
+		GameState.equipment.append("m_" + id)
+	mc.refresh()
+	check("İş makineleri parkta (5)", mc.nodes.size() == 5)
+	GameState.money = 200000
+	# ekskavatör: sür, yakıt yak, kepçe ile kaz
+	var ex: Node3D = mc.nodes["ekskavator"]
+	place(ex.global_position.x + 1.0, ex.global_position.z)
+	m._update_interact()
+	check("Makineye binme etkileşimi", m.interact_kind == "mach_on")
+	var r := mc.enter("ekskavator")
+	check("Ekskavatör çalışır, dış kamera", mc.cur == "ekskavator" and pl.driving and mc.chase_cam.current and mc.hud.visible, r)
+	var f0: float = Machines.st("ekskavator")["fuel"]
+	pl.yaw = 0.0
+	pl.joy = Vector2(0, -1)
+	for i in 60:
+		pl.joy = Vector2(0, -1)
+		await m.get_tree().physics_frame
+	pl.joy = Vector2.ZERO
+	await m.get_tree().physics_frame
+	check("Sürüş yakıt harcar, makine oyuncuyu izler", float(Machines.st("ekskavator")["fuel"]) < f0 and ex.global_position.distance_to(pl.global_position) < 1.5)
+	pl.global_position = Vector3(10, w_().height_at(10, 14) + 0.5, 14)
+	for i in 3:
+		await m.get_tree().physics_frame
+	var bp: Vector3 = ex.global_position - ex.global_transform.basis.z * 3.6
+	var h0 := w_().height_at(bp.x, bp.z)
+	var er := mc.excavate()
+	check("Kepçe ile büyük kazı", w_().height_at(bp.x, bp.z) < h0 - 0.2 and w_().last_removed > 2.0, er)
+	mc.set_cab(true)
+	check("Kabin içi kamera", pl.cam.current and mc.cab_view)
+	mc.set_cab(false)
+	mc.exit()
+	check("Makineden inilir, konum kaydedilir", mc.cur == "" and not pl.driving and Machines.st("ekskavator")["pos"].size() == 4)
+	# servis + parça yükseltme
+	Machines.st("ekskavator")["cond"] = 20.0
+	check("Arıza: bakım düşükse hız düşer", Machines.speed_mul("ekskavator") < float(Machines.DEFS["ekskavator"]["speed"]))
+	var m0 := GameState.money
+	check("Bakım + yakıt + motor yükseltme", mc.repair("ekskavator").ends_with("Akçe).") and mc.refuel("ekskavator").ends_with("Akçe).") and mc.upgrade("ekskavator", "motor").ends_with("seviye 1") and GameState.money < m0 and Machines.speed_mul("ekskavator") > float(Machines.DEFS["ekskavator"]["speed"]))
+	# kamyon: fiziksel yük
+	var tk: Node3D = mc.nodes["kamyon"]
+	place(tk.global_position.x + 1.0, tk.global_position.z)
+	mc.enter("kamyon")
+	for i in 40:
+		await m.get_tree().physics_frame
+	check("Kamyon kasasında fiziksel sandıklar", mc.crates.size() >= 3 and mc.cargo_on_bed() == mc.crates.size(), "%d/%d truck=%s bed=%s crate=%s" % [mc.cargo_on_bed(), mc.crates.size(), str(tk.global_position), str(mc.bed.global_position), str(mc.crates[0].global_position)])
+	var far := mc.deliver()
+	check("Teslim noktası uzaktaysa teslim olmaz", "uzakta" in far)
+	pl.global_position = Vector3(mc.site.x, w_().height_at(mc.site.x, mc.site.y) + 0.5, mc.site.y)
+	for i in 5:
+		await m.get_tree().physics_frame
+	# ışınlama yükü geride bırakır (gerçek fizik) — test için yük teslim noktasında yeniden yüklenir
+	for b in mc.crates:
+		b.queue_free()
+	mc.crates.clear()
+	mc.spawn_cargo()
+	for i in 30:
+		await m.get_tree().physics_frame
+	var onb := mc.cargo_on_bed()
+	var dr := mc.deliver()
+	check("Ekipman teslimatı: kasadaki sandık başına ödeme", dr.begins_with("Ekipman teslim edildi") and onb >= 3 and mc.crates.is_empty(), dr + " (kasada %d)" % onb)
+	mc.exit()
+	# vinç: yük kaldırma
+	mc.spawn_cargo()
+	var vc: Node3D = mc.nodes["vinc"]
+	var hook: Node3D = vc.get_node("Boom/Hook")
+	var c0: RigidBody3D = mc.crates[0]
+	c0.global_position = hook.global_position + Vector3(0, -2.0, 0)
+	place(vc.global_position.x + 1.0, vc.global_position.z)
+	mc.enter("vinc")
+	await m.get_tree().physics_frame
+	var cr := mc.crane_toggle()
+	for i in 10:
+		await m.get_tree().physics_frame
+	check("Vinç kancayla yük kaldırır", mc.hook_load == c0 and c0.global_position.distance_to(hook.global_position) < 1.5, cr)
+	mc.crane_toggle()
+	mc.exit()
+	for b in mc.crates:
+		b.queue_free()
+	mc.crates.clear()
+	# mobil lab
+	var ml: Node3D = mc.nodes["mobil_lab"]
+	place(ml.global_position.x + 1.0, ml.global_position.z)
+	mc.enter("mobil_lab")
+	GameState.battery = 20.0
+	var lr := mc.action()
+	check("Mobil laboratuvar: şarj + tarama merkezi", GameState.battery == 100.0 and m.ui.fusion.visible and mc.cur == "", lr)
+	m.ui.close_all()
+	m.ui.hq_tab = "machines"
+	m.ui.open_hq()
+	await frames(1)
+	check("Merkez: Makineler sekmesi (yakıt/bakım/parça)", m.ui.hq_list.get_child_count() >= 11)
+	m.ui.hq_tab = "museum"
+	m.ui.close_all()
+	Machines.st("kamyon")["fuel"] = 0.0
+	place(tk.global_position.x + 1.0, tk.global_position.z)
+	check("Yakıt bitince makine çalışmaz", "yakıt bitmiş" in mc.enter("kamyon") and mc.cur == "")
 
 
 func w_() -> World:
@@ -2244,4 +2346,20 @@ func shots5(main, dir: String) -> void:
 	for i in 30:
 		await frames(1)
 	await snap(dir, "f5_12_tarama_merkezi")
+	m.ui.close_all()
+	for id in Machines.DEFS:
+		GameState.equipment.append("m_" + id)
+	m.machines.refresh()
+	place(Machines.PARK.x + 10.0, Machines.PARK.y + 12.0)
+	m.player.yaw = PI * 0.95
+	m.player.pitch = -0.15
+	for i in 20:
+		await frames(1)
+	await snap(dir, "f5_13_makine_parki")
+	var mc: Machines = m.machines
+	place(mc.nodes["kamyon"].global_position.x + 1.0, mc.nodes["kamyon"].global_position.z)
+	mc.enter("kamyon")
+	for i in 40:
+		await frames(1)
+	await snap(dir, "f5_14_kamyon_yuk")
 	m.get_tree().quit()

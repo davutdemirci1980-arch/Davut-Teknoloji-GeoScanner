@@ -112,7 +112,7 @@ func _process(delta: float) -> void:
 	if main == null:
 		return
 	var pl: Player = main.player
-	if pl.driving and atv != null:
+	if pl.driving and atv != null and (main.machines == null or main.machines.cur == ""):
 		var g := pl.global_position
 		atv.global_position = Vector3(g.x, world.height_at(g.x, g.z), g.z)
 		atv.rotation.y = pl.yaw

@@ -737,7 +737,7 @@ func update_detector(s: float, t, on: bool, hole: float, underground: bool) -> v
 		vdi_lbl.text = "Batarya bitti!"
 		info_lbl.text = "Tüccardan batarya al ya da kampta şarj et."
 	elif not on:
-		vdi_lbl.text = "Dedektör kapalı" if not main.player.driving else "ATV sürülüyor"
+		vdi_lbl.text = "Dedektör kapalı" if not main.player.driving else ("%s sürülüyor" % Machines.DEFS[main.machines.cur]["name"] if main.machines and main.machines.cur != "" else "ATV sürülüyor")
 		info_lbl.text = ""
 	elif t == null or s < 0.08:
 		vdi_lbl.text = "VDI: --"
@@ -1289,7 +1289,7 @@ func open_hq() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 8)
 	hq_list.add_child(tabs)
-	for tb in [["museum", "Müze (%d)" % GameState.museum.size()], ["auction", "Açık Artırma"], ["company", "Şirket"], ["economy", "Ekonomi"], ["build", "Bina"]]:
+	for tb in [["museum", "Müze (%d)" % GameState.museum.size()], ["auction", "Açık Artırma"], ["company", "Şirket"], ["economy", "Ekonomi"], ["machines", "Makineler"], ["build", "Bina"]]:
 		var tv: String = tb[0]
 		var b := _btn(tabs, tb[1], func():
 			hq_tab = tv
@@ -1345,6 +1345,8 @@ func open_hq() -> void:
 			_company_tab()
 		"economy":
 			_economy_tab()
+		"machines":
+			_machines_tab()
 		"build":
 			_label(hq_list, "Merkez seviyesi: %d/3\n• Her seviye: satışlarda +%%5, +1 açık artırma slotu\n• Seviye 2: üst kat · Seviye 3: altın kubbe" % GameState.hq_level, 18)
 			var p := GameState.hq_price()
@@ -1359,6 +1361,38 @@ func open_hq() -> void:
 				open_hq(), Vector2(0, 56))
 			b.disabled = p < 0 or GameState.money < p
 	hq_panel.visible = true
+
+
+func _machines_tab() -> void:
+	var mc: Machines = main.machines
+	var any := false
+	for id in Machines.DEFS:
+		var mid: String = id
+		if not Machines.owned(id):
+			var eq: Dictionary = GameState.EQUIPMENT["m_" + id]
+			_label(hq_list, "○ %s — Mağazadan alınır (%d Akçe, Sv %d): %s" % [Machines.DEFS[id]["name"], eq["price"], eq["level"], eq["desc"]], 15, Color(0.7, 0.7, 0.7))
+			continue
+		any = true
+		var s: Dictionary = Machines.st(id)
+		_label(hq_list, "● %s · Yakıt %.0f/%.0f · Bakım %%%.0f" % [Machines.DEFS[id]["name"], s["fuel"], Machines.fuel_cap(id), s["cond"]], 18, Color(1, 0.85, 0.4))
+		var h := HBoxContainer.new()
+		hq_list.add_child(h)
+		_btn(h, "Yakıt Al", func():
+			toast(mc.refuel(mid), 3.0)
+			open_hq(), Vector2(150, 48))
+		_btn(h, "Bakım", func():
+			toast(mc.repair(mid), 3.0)
+			open_hq(), Vector2(130, 48))
+		for part in Machines.PARTS:
+			var pt: String = part
+			var lv: int = int(s[part])
+			var prices: Array = Machines.PARTS[part][1]
+			var b := _btn(h, "%s Sv%d%s" % [Machines.PARTS[part][0], lv, (" → %d" % prices[lv + 1]) if lv < prices.size() - 1 else ""], func():
+				toast(mc.upgrade(mid, pt), 3.0)
+				open_hq(), Vector2(200, 48))
+			b.disabled = lv >= prices.size() - 1
+	if not any:
+		_label(hq_list, "Henüz iş makinen yok. Mağaza → Ekipman bölümünden alabilirsin; makine parkı merkezin yanında.", 16)
 
 
 var econ_chart: LineChart

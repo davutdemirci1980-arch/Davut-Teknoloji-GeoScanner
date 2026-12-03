@@ -47,6 +47,7 @@ var in_sea := false
 var living: LivingWorld
 var controls: Controls
 var moment: TreasureMoment
+var machines: Machines
 var _quest_t := 0.0
 var _mud_warned := false
 var reverb: AudioEffectReverb
@@ -87,6 +88,9 @@ func _ready() -> void:
 	ui = GameUI.new()
 	ui.main = self
 	add_child(ui)
+	machines = Machines.new()
+	machines.name = "Machines"
+	add_child(machines)
 	moment = TreasureMoment.new()
 	moment.name = "TreasureMoment"
 	add_child(moment)
@@ -94,6 +98,7 @@ func _ready() -> void:
 	controls.name = "Controls"
 	add_child(controls)
 	controls.setup(self)
+	machines.setup(self)
 	ui.minimap.setup(world, player)
 	ui.minimap.main = self
 	ui.compass.player = player
@@ -766,8 +771,13 @@ func _update_interact() -> void:
 			var e := world.entrance_pos()
 			if Vector2(pp.x - e.x, pp.z - e.z).length() < 3.2:
 				interact_kind = "enter"
+		if interact_kind == "" and player.driving and machines.cur != "":
+			interact_kind = "mach_off"
 		if interact_kind == "" and player.driving:
 			interact_kind = "atv_off"
+		if interact_kind == "" and machines.near(pp) != "":
+			interact_kind = "mach_on"
+			interact_obj = machines.near(pp)
 		if interact_kind == "" and vehicles.atv_near(pp):
 			interact_kind = "atv_on"
 		if interact_kind == "":
@@ -789,6 +799,8 @@ func _update_interact() -> void:
 		"rubble": ui.set_interact("Enkazı Kaz (%d/%d)" % [GameState.rubble_hits, Underground.RUBBLE_HITS])
 		"atv_on": ui.set_interact("ATV'ye Bin")
 		"atv_off": ui.set_interact("ATV'den İn")
+		"mach_on": ui.set_interact("Makineye Bin: %s" % Machines.DEFS[interact_obj]["name"])
+		"mach_off": ui.set_interact("Makineden İn")
 		"npc": ui.set_interact("Konuş: %s" % interact_obj["name"])
 		"camp": ui.set_interact("Kamp (Uyu / Şarj)")
 		"hq": ui.set_interact("Kâşif Merkezi")
@@ -840,6 +852,11 @@ func do_interact() -> void:
 					GameState.add_xp(80)
 					GameState.save_game())
 		"atv_on", "atv_off": vehicles.toggle_drive()
+		"mach_on":
+			var r := machines.enter(interact_obj)
+			if r != "":
+				ui.toast(r, 3.5)
+		"mach_off": machines.exit()
 		"npc": ui.open_dialog(interact_obj)
 		"camp": ui.open_camp()
 		"hq": ui.open_hq()

@@ -42,6 +42,11 @@ const EQUIPMENT := {
 	"tekne": {"name": "Keşif Teknesi", "desc": "Deniz bölgesinde sürülebilir tekne + multibeam sonar ile taban haritası.", "price": 2800, "level": 3},
 	"liftbag": {"name": "Kaldırma Balonu", "desc": "Ağır bir eseri deniz tabanından yüzeye çıkarır (tek kullanımlık).", "price": 120, "level": 2, "consumable": true},
 	"rov": {"name": "Su Altı Robotu (ROV)", "desc": "Tekneden kumanda edilen kameralı, ışıklı robot; 40 m kablo, balon bağlayabilir.", "price": 4000, "level": 6},
+	"m_ekskavator": {"name": "Ekskavatör (iş makinesi)", "desc": "Sürülebilir; kepçeyle geniş ve derin kazı. Yakıt + bakım ister.", "price": 9000, "level": 5},
+	"m_paletli": {"name": "Paletli Taşıyıcı", "desc": "Engebeli arazide yük taşır.", "price": 6000, "level": 4},
+	"m_vinc": {"name": "Mobil Vinç", "desc": "Ağır sandık ve yükleri kancayla kaldırır.", "price": 8000, "level": 6},
+	"m_kamyon": {"name": "Kamyon", "desc": "Fiziksel kasasında ekipman sandıkları taşır; teslimat işi.", "price": 5000, "level": 4},
+	"m_mobil_lab": {"name": "Mobil Laboratuvar", "desc": "Sahada tarama merkezi + batarya şarjı.", "price": 12000, "level": 7},
 	"rezistivite": {"name": "Rezistivite Seti", "desc": "Füzyon merkezi: boşluk (yüksek direnç) ve yeraltı suyu (düşük direnç).", "price": 2500, "level": 4},
 	"sismik": {"name": "Sismik Sensör", "desc": "Füzyon merkezi: derindeki büyük boşluklar, kaba çözünürlük.", "price": 5000, "level": 7},
 	"laptop": {"name": "Taşınabilir Analiz Bilgisayarı", "desc": "Analiz ekranında 4D: derinlik katmanlarını zaman içinde oynatır.", "price": 1500, "level": 3},
@@ -180,6 +185,7 @@ var drone_pois: Array = []      # [[x, z, tür]] drone ile işaretlenen ilgi nok
 var tutorial_step := -1
 var assist_mul := 1.0           # uyarlanır yardım dedektör çarpanı (kaydedilmez)
 var sea := {}                   # deniz bölgesi: found, revealed, boat
+var machines := {}               # iş makineleri durumu (yakıt, bakım, parçalar, konum)
 var relations := {}              # YZ karakter ilişkileri (−100..100)
 var reputation := 0
 var merchant := {}               # tüccarın kendi kararları
@@ -756,7 +762,7 @@ func save_game() -> void:
 		"set_rewards": set_rewards, "explored": Marshalls.raw_to_base64(explored.compress(FileAccess.COMPRESSION_DEFLATE)) if explored.size() > 0 else "",
 		"story_step": story_step, "hint_targets": hint_targets, "legend_map": legend_map, "rival_taken": rival_taken,
 		"beat_rivals": beat_rivals, "camp": camp, "atv_pos": atv_pos, "side_quest": side_quest, "earned_total": earned_total,
-		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used, "drone_pois": drone_pois, "company": company, "sea": sea, "living": living, "fusion_history": fusion_history, "economy": economy, "relations": relations, "reputation": reputation, "merchant": merchant, "rep_quest": rep_quest, "liftbags": liftbags, "tutorial_step": tutorial_step,
+		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used, "drone_pois": drone_pois, "company": company, "sea": sea, "living": living, "fusion_history": fusion_history, "economy": economy, "relations": relations, "machines": machines, "reputation": reputation, "merchant": merchant, "rep_quest": rep_quest, "liftbags": liftbags, "tutorial_step": tutorial_step,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -865,6 +871,7 @@ func load_game() -> void:
 	fusion_history = d.get("fusion_history", [])
 	economy = d.get("economy", {})
 	relations = d.get("relations", {})
+	machines = d.get("machines", {})
 	reputation = int(d.get("reputation", 0))
 	merchant = d.get("merchant", {})
 	rep_quest = d.get("rep_quest", {})
@@ -965,6 +972,7 @@ func reset_game() -> void:
 	fusion_history = []
 	economy = {}
 	relations = {}
+	machines = {}
 	reputation = 0
 	merchant = {}
 	rep_quest = {}
