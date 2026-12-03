@@ -85,6 +85,7 @@ var an4d := false
 var lab: LabPanel
 var holo: HoloRoom
 var fusion: ScanCenter
+var diag: DiagPanel
 var restore: RestorePanel
 var photo: PhotoMode
 var adv_method := "caesar"
@@ -124,6 +125,9 @@ func _ready() -> void:
 	var sp := SettingsPanel.new()
 	sp.changed.connect(func(): main.atmo.apply_settings())
 	settings_modal.get_node("V").add_child(sp)
+	_btn(settings_modal.get_node("V"), "Geliştirici Tanılama Paneli", func():
+		close_all()
+		diag.open(main), Vector2(0, 56))
 	_btn(settings_modal.get_node("V"), "Kaydet ve Ana Menüye Dön", func(): main.to_menu(), Vector2(0, 56))
 	_build_help()
 	_build_phase3()
@@ -137,6 +141,9 @@ func _ready() -> void:
 	fusion = ScanCenter.new()
 	root.add_child(fusion)
 	touch_blockers.append(fusion)
+	diag = DiagPanel.new()
+	root.add_child(diag)
+	touch_blockers.append(diag)
 	restore = RestorePanel.new()
 	restore.ui = self
 	root.add_child(restore)
@@ -664,6 +671,8 @@ func _modals() -> Array:
 		a.append(holo)
 	if fusion != null:
 		a.append(fusion)
+	if diag != null:
+		a.append(diag)
 	if restore != null:
 		a.append(restore)
 	return a

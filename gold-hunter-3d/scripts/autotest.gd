@@ -222,6 +222,7 @@ func run(main) -> void:
 	await living_tests()
 	await holo_tests()
 	await fusion_tests()
+	await diag_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -738,6 +739,37 @@ func fusion_tests() -> void:
 	GameState.equipment = eq0
 	GameState.upgrades["drone"] = dr0
 	GameState.fusion_history = hist0
+
+
+func diag_tests() -> void:
+	var dg: DiagPanel = m.ui.diag
+	dg.open(m)
+	await frames(2)
+	var mt := dg.metrics()
+	check("Tanılama: FPS, RAM, CPU, fizik ölçümleri (motor monitörlerinden)", mt["ram_mb"] > 1.0 and mt["cores"] >= 1 and mt["nodes"] > 100 and "FPS" in dg.live.text and "Fizik" in dg.live.text, "RAM %.0f MB, %d düğüm" % [mt["ram_mb"], mt["nodes"]])
+	check("Tanılama: yüklü bölgeler + aktif YZ", dg.regions().size() >= 3 and "NPC" in dg.ai_summary())
+	GameState.save_game()
+	var sv := dg.check_save()
+	check("Kayıt bütünlüğü denetimi: sağlam", sv.begins_with("KAYIT BÜTÜNLÜĞÜ: SAĞLAM"), sv.replace("\n", " | "))
+	# bozuk kayıt algılanır (geçici kopya üzerinde)
+	var orig := FileAccess.get_file_as_string(GameState.SAVE_PATH)
+	var f := FileAccess.open(GameState.SAVE_PATH, FileAccess.WRITE)
+	f.store_string("{bozuk")
+	f.close()
+	var bad := dg.check_save()
+	f = FileAccess.open(GameState.SAVE_PATH, FileAccess.WRITE)
+	f.store_string(orig)
+	f.close()
+	check("Bozuk kayıt algılanır (kayıt geri yazıldı)", bad.begins_with("HATA") and FileAccess.get_file_as_string(GameState.SAVE_PATH) == orig)
+	var c := dg.self_test_counts()
+	check("Oyun içi otomatik testler çalışır ve geçer", c.y >= 8 and c.x == c.y, "%d/%d" % [c.x, c.y])
+	check("Hata günlüğü kayıtları gösterir", "Oyun içi günlük" in dg.show_log() and DiagPanel.events.size() >= 2)
+	var btn := false
+	for b in m.ui.settings_modal.get_node("V").get_children():
+		if b is Button and b.text == "Geliştirici Tanılama Paneli":
+			btn = true
+	check("Ayarlarda tanılama düğmesi", btn)
+	dg.visible = false
 
 
 func w_() -> World:
