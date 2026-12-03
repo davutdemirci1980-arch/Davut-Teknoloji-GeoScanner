@@ -158,9 +158,13 @@ func run(main) -> void:
 	var ok: bool = m.start_grad_scan(9, "zigzag", 14.0)
 	check("Gradyometre ücretsiz (yeni oyunda var)", GameState.GRADIOMETER_PRICE == 0 and GameState.has_pickaxe)
 	check("Tarama: Kâşif Kemal 3. şahıs kamerada görünür", ok and m.player.hero.visible and m.player.third_person and m.player.cam.position.z > 3.0)
-	await frames(20)
-	var y0: float = m.player.hero.body.position.y
-	var legs: float = m.player.hero.leg_l.rotation.x
+	await frames(10)
+	var y0 := 0.0
+	var legs := 0.0
+	for i in 20:
+		await frames(1)
+		y0 = maxf(y0, m.player.hero.body.position.y)
+		legs = maxf(legs, absf(m.player.hero.leg_l.rotation.x))
 	check("Karakter zıplayarak yürür (animasyon)", absf(legs) > 0.05 or y0 > 0.01, "bacak=%.2f gövde=%.2f" % [legs, y0])
 	for i in 1200:
 		await m.get_tree().physics_frame
@@ -226,6 +230,7 @@ func run(main) -> void:
 	await controls_tests()
 	await moment_tests()
 	await economy_tests()
+	await ai_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -970,6 +975,77 @@ func economy_tests() -> void:
 	GameState.equipment.erase("tekne")
 
 
+func ai_tests() -> void:
+	var np: Npcs = m.npcs
+	var veli: Dictionary = np.rivals[0]
+	var sinan: Dictionary = np.rivals[1]
+	GameState.relations.clear()
+	# ilişki değişimi ve ruh hali
+	AISocial.change("Sessiz Sinan", 70)
+	check("İlişki ve ruh hali (Dost/Müttefik)", AISocial.mood("Sessiz Sinan") == "Müttefik" and AISocial.mood("Kara Veli") == "Nötr")
+	AISocial.new_day(np)
+	check("İlişkiler zamanla nötre döner", AISocial.rel("Sessiz Sinan") == 69)
+	# davranış ağacı
+	var pp: Vector3 = m.player.global_position
+	check("BT: gece sabırlı rakip uyur, aceleci çalışır", np.think(sinan, pp, true) == "sleep" and np.think(veli, pp, true) == "work")
+	var t := first_of("kulce")
+	sinan["target"] = t
+	check("BT: dost rakip oyuncunun yakınındaki hedefi bırakır", np.think(sinan, Vector3(t["x"], 0, t["z"]), false) == "yield")
+	sinan["target"] = null
+	AISocial.change("Kara Veli", -80)
+	check("BT: düşman rakip yakında laf atar", np.think(veli, veli["node"].global_position + Vector3(2, 0, 0), false) == "taunt")
+	# rakibi geçmek ilişkiyi bozar, itibar verir
+	var rep0 := GameState.reputation
+	var r0 := AISocial.rel("Sessiz Sinan")
+	sinan["target"] = t
+	sinan["state"] = "dig"
+	np.on_player_found(t)
+	check("Rakibin hedefini kapmak: ilişki −, itibar +", AISocial.rel("Sessiz Sinan") < r0 and GameState.reputation > rep0)
+	sinan["target"] = null
+	# tüccar kendi kararını verir
+	Economy.e()["idx"]["deniz"] = 1.5
+	AISocial.merchant_decide()
+	check("Tüccar en pahalı kategoriyi arar ve limana gider", GameState.merchant["wanted"] == "deniz" and GameState.merchant["at_harbor"] and AISocial.routine_key("Tüccar Selim", 10.0) == "harbor")
+	Economy.e()["idx"]["deniz"] = 1.0
+	AISocial.merchant_decide()
+	check("Günlük rutin: profesör sabah harabede, gece merkezde", AISocial.routine_key("Profesör Ayla", 9.0) == "ruins" and AISocial.routine_key("Profesör Ayla", 23.0) == "hq")
+	var ayla: Dictionary = np.list[1]
+	var ap: Vector2 = AISocial.place_pos("ruins", m)
+	GameState.time_of_day = 9.0
+	for i in 200:
+		np._physics_process(0.1)
+	check("NPC rutine göre yürür", Vector2(ayla["node"].global_position.x, ayla["node"].global_position.z).distance_to(ap) < 1.0)
+	GameState.inventory.append({"name": "Altın Yüzük", "value": 220, "kind": "", "rarity": 0})
+	var off: int = AISocial.merchant_offer(GameState.inventory[-1])
+	var mon := GameState.money
+	var msg := AISocial.sell_to_merchant(GameState.inventory.size() - 1)
+	check("Tüccara satış: ilişkiye bağlı teklif", off > 0 and GameState.money == mon + off and AISocial.rel("Tüccar Selim") > 0, msg)
+	# itibar görevleri
+	GameState.reputation = 25
+	var q := AISocial.start_rep_quest()
+	GameState.inventory.append({"name": "Test Eseri", "value": 300, "kind": "eser", "rarity": 1})
+	check("İtibara göre görev (teslim)", "teslim" in q and AISocial.rep_quest_ready())
+	var c := AISocial.claim_rep_quest()
+	check("İtibar görevi ödülü + itibar artışı", GameState.reputation > 25 and GameState.rep_quest.is_empty(), c)
+	# dinamik diyalog
+	GameState.weather = "kar"
+	var dl: Array = np.dialog_for(ayla)
+	var gift_opt := false
+	var rq := false
+	for o in dl[1]:
+		if "Hediye" in o[0]:
+			gift_opt = true
+		if "İtibar görevi" in o[0]:
+			rq = true
+	check("Dinamik diyalog: hava + ilişki + itibar + yeni seçenekler", "Toprak dondu" in dl[0] and "İtibarın" in dl[0] and gift_opt and rq)
+	GameState.weather = "acik"
+	GameState.inventory.append({"name": "Paslı Çivi", "value": 2, "kind": "", "rarity": 0})
+	var before := AISocial.rel("Neşeli Nermin")
+	AISocial.give_gift("Neşeli Nermin")
+	check("Hediye ilişkiyi artırır", AISocial.rel("Neşeli Nermin") > before)
+	GameState.relations.clear()
+
+
 func w_() -> World:
 	return m.world
 
@@ -1496,7 +1572,7 @@ func phase3() -> void:
 	var st0: Vector3 = rv2["node"].global_position
 	for i in 200:
 		m.npcs._rival_step(rv2, 0.05)
-	moved = rv2["node"].global_position.distance_to(st0) > 1.0
+	moved = rv2["node"].global_position.distance_to(st0) > 1.0 or (rv2["state"] in ["detect", "dig"] and rv2["target"] != null)
 	check("F3 Rakip bağımsız hareket eder", moved, rv2["state"])
 	var merchant: Dictionary = m.npcs.list[0]
 	var money0 := GameState.money

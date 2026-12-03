@@ -42,6 +42,9 @@ func setup(m) -> void:
 		for k in d.keys():
 			n[k] = d[k]
 		n["state"] = "rest"
+		n["home"] = start
+		n["mode"] = "work"
+		n["bt"] = AISocial.rival_tree()
 		n["timer"] = rng.randf_range(40.0, 120.0)
 		n["goal"] = start
 		n["target"] = null
@@ -90,15 +93,73 @@ func nearest(p: Vector3, max_d := 2.8):
 func _physics_process(delta: float) -> void:
 	if main == null or main.in_cave:
 		return
-	for r in rivals:
-		_rival_step(r, delta)
-	# Dost NPC'ler oyuncuya döner
 	var pp: Vector3 = main.player.global_position
+	var night: bool = main.atmo.is_night()
+	for r in rivals:
+		think(r, pp, night)
+		match r["mode"]:
+			"sleep":
+				_walk_to(r, r["home"], 2.0, delta)
+			"yield":
+				var t = r["target"]
+				if t != null:
+					r["target"] = null
+					r["state"] = "rest"
+					r["timer"] = 20.0
+					r["hero"].body.rotation.x = 0.0
+					main.ui.toast("%s: \"Bu hedef senin olsun, dostum.\"" % r["name"], 3.0)
+				_rival_step(r, delta)
+			"taunt":
+				r["taunt_cd"] = float(r.get("taunt_cd", 0.0)) - delta
+				if r["taunt_cd"] <= 0.0:
+					r["taunt_cd"] = 45.0
+					main.ui.toast("%s: \"%s\"" % [r["name"], r["lines"][0]], 3.0)
+				_rival_step(r, delta)
+			_:
+				_rival_step(r, delta)
+	# günlük rutinler (tüccar, profesör)
 	for n in list:
 		if n["kind"] != "rival":
+			var key := AISocial.routine_key(n["name"], GameState.time_of_day)
+			if key != "":
+				n["routine"] = key
+				if _walk_to(n, AISocial.place_pos(key, main), 1.6, delta):
+					pass
+	# Dost NPC'ler oyuncuya döner
+	for n in list:
+		if n["kind"] != "rival" and float(n.get("moving", 0.0)) <= 0.0:
 			var to: Vector3 = pp - n["node"].global_position
 			if to.length() < 8.0:
 				n["node"].rotation.y = lerp_angle(n["node"].rotation.y, atan2(-to.x, -to.z), delta * 3.0)
+
+
+## Davranış ağacı bağlamı ve karar
+func think(r: Dictionary, pp: Vector3, night: bool) -> String:
+	var t = r["target"]
+	var near_t := false
+	if t != null:
+		near_t = Vector2(t["x"] - pp.x, t["z"] - pp.z).length() < 8.0
+	var ctx := {"r": r, "night": night, "rel": AISocial.rel(r["name"]), "player_near_target": near_t,
+		"player_dist": r["node"].global_position.distance_to(pp)}
+	r["bt"].tick(ctx)
+	return r["mode"]
+
+
+## Bir noktaya yürü; vardıysa true
+func _walk_to(n: Dictionary, goal: Vector2, speed: float, delta: float) -> bool:
+	var node: Node3D = n["node"]
+	var p := Vector2(node.global_position.x, node.global_position.z)
+	var to := goal - p
+	if to.length() < 0.4:
+		n["hero"].speed = 0.0
+		n["moving"] = 0.0
+		return true
+	p += to.normalized() * minf(to.length(), speed * delta)
+	node.global_position = Vector3(p.x, world.height_at(p.x, p.y), p.y)
+	node.rotation.y = lerp_angle(node.rotation.y, atan2(-to.x, -to.y), 0.12)
+	n["hero"].speed = speed
+	n["moving"] = 1.0
+	return false
 
 
 ## Ekonomik denge: rakipler değerli hedeflerin en fazla %30'unu alabilir
@@ -204,6 +265,7 @@ func _rival_claim(r: Dictionary, t: Dictionary) -> void:
 		GameState.side_quest = {}
 		main.ui.toast("Yan görev başarısız: %s hedefi senden önce çıkardı." % r["name"], 4.0)
 	r["found_count"] = int(r.get("found_count", 0)) + 1
+	AISocial.change(r["name"], -1)
 
 
 ## Oyuncu, bir rakibin peşinde olduğu hedefi önce çıkarırsa
@@ -211,6 +273,8 @@ func on_player_found(t: Dictionary) -> void:
 	for r in rivals:
 		if r["target"] == t and r["state"] in ["walk", "detect", "dig"]:
 			GameState.beat_rivals += 1
+			AISocial.change(r["name"], -5)
+			AISocial.add_rep(2)
 			GameState.check_achievements()
 			main.ui.toast("%s'nin peşinde olduğu hedefi önce sen çıkardın!" % r["name"], 3.5)
 			r["state"] = "rest"
@@ -220,6 +284,29 @@ func on_player_found(t: Dictionary) -> void:
 
 ## Diyalog içeriği: [metin, [[düğme, etkin, callable]]]
 func dialog_for(n: Dictionary) -> Array:
+	var r := _dialog_base(n)
+	var nm: String = n["name"]
+	AISocial.change(nm, 1 if int(GameState.relations.get("_talk_" + nm, -1)) != int(GameState.living.get("day", 0)) else 0)
+	GameState.relations["_talk_" + nm] = int(GameState.living.get("day", 0))
+	var head := "%s  [%s · ilişki %d]\n\"%s\"\nİtibarın: %s (%d)\n\n" % [nm, AISocial.mood(nm), AISocial.rel(nm), AISocial.line(nm, n["kind"], main), AISocial.rep_title(), GameState.reputation]
+	var opts: Array = r[1]
+	opts.append(["Hediye ver (en ucuz eşyan)", not GameState.inventory.is_empty(), func(): return AISocial.give_gift(nm)])
+	if n["kind"] == "merchant" and not GameState.inventory.is_empty():
+		var bi := 0
+		for i in GameState.inventory.size():
+			if int(GameState.inventory[i]["value"]) > int(GameState.inventory[bi]["value"]):
+				bi = i
+		var it: Dictionary = GameState.inventory[bi]
+		opts.append(["Selim'e sat: %s (%d Akçe teklif)" % [it["name"], AISocial.merchant_offer(it)], true, func(): return AISocial.sell_to_merchant(bi)])
+	if n["kind"] == "professor":
+		if GameState.rep_quest.is_empty():
+			opts.append(["İtibar görevi iste (%s)" % AISocial.rep_quest_offer()["text"], true, func(): return AISocial.start_rep_quest()])
+		else:
+			opts.append(["İtibar görevini teslim et: %s" % GameState.rep_quest["text"], AISocial.rep_quest_ready(), func(): return AISocial.claim_rep_quest()])
+	return [head + r[0], opts]
+
+
+func _dialog_base(n: Dictionary) -> Array:
 	var opts := []
 	var text := ""
 	match n["kind"]:

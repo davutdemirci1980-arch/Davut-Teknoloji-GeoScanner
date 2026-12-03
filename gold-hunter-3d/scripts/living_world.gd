@@ -402,7 +402,7 @@ func _process(delta: float) -> void:
 	if t < _prev_t - 12.0:     # gece yarısı geçildi → yeni gün
 		GameState.living["day"] = day() + 1
 		apply_season(false)
-		for msg in Economy.new_day(day()):
+		for msg in Economy.new_day(day()) + AISocial.new_day(main.npcs):
 			main.ui.toast(msg, 4.0)
 		if day() % DAYS_PER_SEASON == 0:
 			main.ui.toast("Mevsim değişti: %s" % season_name(), 4.0)
