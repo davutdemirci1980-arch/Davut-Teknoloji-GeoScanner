@@ -45,6 +45,7 @@ var sea: Sea
 var sea_hud: SeaHud
 var in_sea := false
 var living: LivingWorld
+var controls: Controls
 var _quest_t := 0.0
 var _mud_warned := false
 var reverb: AudioEffectReverb
@@ -85,6 +86,10 @@ func _ready() -> void:
 	ui = GameUI.new()
 	ui.main = self
 	add_child(ui)
+	controls = Controls.new()
+	controls.name = "Controls"
+	add_child(controls)
+	controls.setup(self)
 	ui.minimap.setup(world, player)
 	ui.minimap.main = self
 	ui.compass.player = player

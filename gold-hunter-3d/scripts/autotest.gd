@@ -223,6 +223,7 @@ func run(main) -> void:
 	await holo_tests()
 	await fusion_tests()
 	await diag_tests()
+	await controls_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -770,6 +771,123 @@ func diag_tests() -> void:
 			btn = true
 	check("Ayarlarda tanılama düğmesi", btn)
 	dg.visible = false
+
+
+func controls_tests() -> void:
+	var c: Controls = m.controls
+	var pl: Player = m.player
+	var set0: Dictionary = GameState.settings.duplicate(true)
+	var vs: Vector2 = m.get_viewport().get_visible_rect().size
+	# otomatik cihaz profili
+	var pf := Controls.detect_profile()
+	check("Otomatik cihaz profili (çekirdek/GPU/ekrandan)", pf["quality"] >= 0 and pf["quality"] <= 3 and pf["fps"] in [30, 60] and str(GameState.settings["profile"]) != "", pf["name"])
+	# 120 FPS
+	GameState.settings["fps"] = 120
+	m.atmo.apply_settings()
+	check("120 FPS seçeneği uygulanır", Engine.max_fps == 120)
+	GameState.settings["fps"] = 60
+	m.atmo.apply_settings()
+	# solak düzen
+	GameState.settings["left_hand"] = true
+	c.apply_layout()
+	await frames(2)
+	check("Solak düzen: joystick sağda, düğmeler solda", c.joy_rest().x > vs.x * 0.5 and m.ui.action_box.global_position.x < vs.x * 0.5 and c.joy_zone(Vector2(vs.x - 150, vs.y - 150)) and not c.joy_zone(Vector2(150, vs.y - 150)))
+	GameState.settings["left_hand"] = false
+	c.apply_layout()
+	# joystick boyutu
+	GameState.settings["joy_size"] = 1.4
+	c.apply_layout()
+	m.ui.joystick.begin(Vector2(200, 500))
+	m.ui.joystick.move(Vector2(200 + 85 * 1.4, 500))
+	check("Joystick boyutu ayarlanır (tam itiş yarıçapı büyür)", absf(m.ui.joystick.value().x - 1.0) < 0.01 and m.ui.joystick.scale_r == 1.4)
+	m.ui.joystick.finish()
+	GameState.settings["joy_size"] = 1.0
+	c.apply_layout()
+	# düğme taşıma (düzen düzenleyici)
+	c.begin_edit()
+	var bp: Vector2 = m.ui.action_box.global_position + Vector2(20, 20)
+	var t := InputEventScreenTouch.new()
+	t.pressed = true
+	t.position = bp
+	c.edit_input(t)
+	var dr := InputEventScreenDrag.new()
+	dr.position = Vector2(300, 200)
+	c.edit_input(dr)
+	t.pressed = false
+	c.edit_input(t)
+	var jt := InputEventScreenTouch.new()
+	jt.pressed = true
+	jt.position = c.joy_rest()
+	c.edit_input(jt)
+	var jd := InputEventScreenDrag.new()
+	jd.position = Vector2(400, 500)
+	c.edit_input(jd)
+	jt.pressed = false
+	c.edit_input(jt)
+	c.end_edit()
+	await frames(1)
+	check("Düğmeler ve joystick sürüklenerek taşınır (kalıcı ayar)", m.ui.action_box.global_position.distance_to(Vector2(280, 180)) < 2.0 and c.joy_rest().distance_to(Vector2(400, 500)) < 1.0 and GameState.settings["layout"].has("actions"))
+	c.reset_layout()
+	check("Düzen sıfırlanır", GameState.settings["layout"].is_empty() and c.joy_rest().x < vs.x * 0.5)
+	# oto koşu + çömelme
+	place(0, 0)
+	pl.yaw = 0.0
+	var p0 := pl.global_position
+	pl.auto_run = true
+	for i in 30:
+		await m.get_tree().physics_frame
+	var run_d := Vector2(pl.global_position.x - p0.x, pl.global_position.z - p0.z).length()
+	pl.auto_run = false
+	check("Otomatik koşu: joystick bırakılınca ileri gider", run_d > 1.0, "%.2f m" % run_d)
+	pl.crouching = true
+	p0 = pl.global_position
+	pl.joy = Vector2(0, -1)
+	pl.auto_run = true
+	for i in 30:
+		await m.get_tree().physics_frame
+	var cr_d := Vector2(pl.global_position.x - p0.x, pl.global_position.z - p0.z).length()
+	pl.auto_run = false
+	check("Çömelme: yavaş yürür, baş alçalır", cr_d < run_d * 0.6 and pl.head.position.y < 1.2, "%.2f m" % cr_d)
+	pl.crouching = false
+	# kumanda düğme eşlemesi
+	check("Kumanda: A zıpla, B çömel, LB oto-koş", c.pad_button(JOY_BUTTON_A) == "zıpla" and c.pad_button(JOY_BUTTON_B) == "çömel" and pl.crouching and c.pad_button(JOY_BUTTON_LEFT_SHOULDER) == "oto-koş" and pl.auto_run)
+	pl.crouching = false
+	pl.auto_run = false
+	check("Kumanda yokken hareket vektörü sıfır", c.pad_move() == Vector2.ZERO)
+	var gy := false
+	for sp in m.ui.settings_modal.find_children("*", "SettingsPanel", true, false):
+		for ch in sp.get_children():
+			if ch is Label and "Jiroskop" in ch.text:
+				gy = true
+	check("Ayarlarda jiroskop, solak, joystick, kumanda satırları", gy)
+	# tırmanma: duvara karşı ileri
+	var wall := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(4, 2.0, 0.5)
+	cs.shape = bs
+	wall.add_child(cs)
+	m.add_child(wall)
+	place(10, 10)
+	pl.yaw = 0.0
+	pl.joy = Vector2.ZERO
+	for i in 40:
+		await m.get_tree().physics_frame
+	var gy0 := pl.global_position.y
+	wall.global_position = Vector3(10, gy0 + 1.0, 9.0)
+	pl.joy = Vector2(0, -1)
+	var climbed := false
+	for i in 90:
+		pl.joy = Vector2(0, -1)
+		await m.get_tree().physics_frame
+		if pl.climbing:
+			climbed = true
+	pl.joy = Vector2.ZERO
+	check("Tırmanma: dik engele karşı ileri basınca yukarı çıkar", climbed and pl.global_position.y > gy0 + 0.5, "%.2f m" % (pl.global_position.y - gy0))
+	wall.queue_free()
+	GameState.settings = set0
+	c.apply_layout()
+	m.atmo.apply_settings()
 
 
 func w_() -> World:

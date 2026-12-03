@@ -36,6 +36,9 @@ var speed_mul := 1.0
 var torch_light: OmniLight3D
 var torch_mesh: Node3D
 var driving := false
+var crouching := false
+var auto_run := false
+var climbing := false
 var _bob := 0.0
 var _sway := 0.0
 var _sweep_amp := 0.18
@@ -297,12 +300,18 @@ func _physics_process(delta: float) -> void:
 		add_look(kl * 400.0 * delta)
 	if Input.is_key_pressed(KEY_SPACE):
 		jump_req = true
+	if auto_run and inp == Vector2.ZERO:
+		inp = Vector2(0, -1)
+	elif auto_run and inp.y > 0.5:
+		auto_run = false          # geri çekince otomatik koşu durur
 	if frozen:
 		inp = Vector2.ZERO
 	rotation.y = yaw
 	var dir := transform.basis * Vector3(inp.x, 0, inp.y)
 	dir.y = 0
-	var spd: float = SPEED * (1.35 if inp.length() > 0.95 else 1.0) * speed_mul * (1.0 + GameState.skills["kasif"] * 0.04)
+	var spd: float = SPEED * (1.35 if inp.length() > 0.95 and not crouching else 1.0) * speed_mul * (1.0 + GameState.skills["kasif"] * 0.04)
+	if crouching:
+		spd *= 0.45
 	velocity.x = dir.x * spd
 	velocity.z = dir.z * spd
 	if not path.is_empty():
@@ -312,9 +321,11 @@ func _physics_process(delta: float) -> void:
 		velocity.z *= 0.55
 		var up := swim_v + (1.0 if jump_req else 0.0) - (1.0 if Input.is_key_pressed(KEY_C) else 0.0)
 		velocity.y = lerpf(velocity.y, clampf(up, -1.0, 1.0) * 2.2 + 0.08, minf(1.0, delta * 3.0))
+	elif climbing:
+		velocity.y = 2.4
 	elif not is_on_floor():
 		velocity.y -= GRAVITY * delta
-	elif jump_req:
+	elif jump_req and not crouching:
 		velocity.y = 6.0
 	jump_req = false
 	var before := global_position
@@ -324,6 +335,9 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 0.0
 	else:
 		move_and_slide()
+		# tırmanma: ileri basılıyken önündeki engel (kaya/duvar) dikse yukarı tırman (en çok 3 m)
+		climbing = not swimming and not driving and inp.y < -0.5 and is_on_wall() and get_wall_normal().y < 0.3 \
+			and _climb_room()
 	var moved := Vector2(global_position.x - before.x, global_position.z - before.z).length()
 	if moved < 1.0:
 		walked += moved
@@ -342,7 +356,7 @@ func _physics_process(delta: float) -> void:
 	_sweep_amp = lerpf(_sweep_amp, 0.24 if moving else 0.16, delta * 2.0)
 	shake = maxf(0.0, shake - delta * 3.0)
 	var sh := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.04
-	head.position = Vector3(sin(_bob * 0.5) * 0.02 * speed_n, 1.62 + absf(sin(_bob)) * 0.045 * speed_n, 0) + sh
+	head.position = Vector3(sin(_bob * 0.5) * 0.02 * speed_n, (1.0 if crouching else 1.62) + absf(sin(_bob)) * 0.045 * speed_n, 0) + sh
 	head.rotation.x = -0.15 if third_person else pitch
 	hero.speed = path_speed if not path.is_empty() else Vector2(velocity.x, velocity.z).length()
 	head.rotation.z = sin(_bob * 0.5) * 0.006 * speed_n
@@ -351,6 +365,12 @@ func _physics_process(delta: float) -> void:
 	detector.rotation.z = sin(_sway * 1.6) * 0.05
 	detector.position.y = -0.3 + sin(_bob) * 0.012 * speed_n
 	gradiometer.rotation.z = sin(_bob * 0.5) * 0.03
+
+
+func _climb_room() -> bool:
+	if GameState.world == null:
+		return true
+	return global_position.y < GameState.world.height_at(global_position.x, global_position.z) + 3.0
 
 
 func _path_step(delta: float) -> void:

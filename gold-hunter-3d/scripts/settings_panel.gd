@@ -11,7 +11,7 @@ var _btns := {}
 func _ready() -> void:
 	add_theme_constant_override("separation", 10)
 	_row("Grafik kalitesi", "quality", [[0, "Düşük"], [1, "Orta"], [2, "Yüksek"], [3, "Ultra"]])
-	_row("Kare hızı (FPS)", "fps", [[30, "30 FPS"], [60, "60 FPS"]])
+	_row("Kare hızı (FPS) — 120, ekran destekliyorsa", "fps", [[30, "30 FPS"], [60, "60 FPS"], [120, "120 FPS"]])
 	_row("Dinamik çözünürlük", "dynres", [[true, "Açık"], [false, "Kapalı"]])
 	_row("Otomatik grafik optimizasyonu", "autoq", [[true, "Açık"], [false, "Kapalı"]])
 	_slider("Bakış hassasiyeti", "sens", 0.3, 2.5)
@@ -19,6 +19,15 @@ func _ready() -> void:
 	_row("Dinamik müzik", "music", [[true, "Açık"], [false, "Kapalı"]])
 	_row("Türkçe sesli anlatım (cihazın metin okuma sesi)", "narration", [[true, "Açık"], [false, "Kapalı"]])
 	_row("Öğretici, uyarlanır yardım ve öneriler", "tutorial", [[true, "Açık"], [false, "Kapalı"]])
+	_row("Solak düzen (joystick sağda, düğmeler solda)", "left_hand", [[false, "Kapalı"], [true, "Açık"]])
+	_slider("Joystick boyutu", "joy_size", 0.7, 1.5)
+	_row("Jiroskopla bakış (cihazı çevirerek)", "gyro", [[false, "Kapalı"], [true, "Açık"]])
+	_slider("Jiroskop hassasiyeti", "gyro_sens", 0.3, 2.5)
+	var l := Label.new()
+	l.text = "Oyun kumandası (Bluetooth/USB): sol çubuk yürü · sağ çubuk bak · A zıpla · X kaz · Y etkileşim · B çömel · LB oto-koş · RB dedektör · Back görünüm · Start ayarlar"
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	l.custom_minimum_size = Vector2(420, 0)
+	add_child(l)
 	_refresh()
 
 

@@ -7,6 +7,9 @@ var main
 var root: Control
 var joystick: Joystick
 var joy_index := -1
+var action_box: VBoxContainer
+var crouch_btn: Button
+var autorun_btn: Button
 var look_index := -1
 var touch_blockers: Array = []
 
@@ -123,8 +126,18 @@ func _ready() -> void:
 	quest_list = _scroll_list(quest_panel)
 	settings_modal = _modal("Ayarlar")
 	var sp := SettingsPanel.new()
-	sp.changed.connect(func(): main.atmo.apply_settings())
+	sp.changed.connect(func():
+		main.atmo.apply_settings()
+		if main.controls:
+			main.controls.apply_layout())
 	settings_modal.get_node("V").add_child(sp)
+	var prof_lbl := _label(settings_modal.get_node("V"), "", 14, Color(0.7, 0.9, 1))
+	settings_modal.visibility_changed.connect(func(): prof_lbl.text = "Cihaz profili: %s" % str(GameState.settings.get("profile", "")))
+	_btn(settings_modal.get_node("V"), "Otomatik Cihaz Profilini Uygula", func():
+		main.controls.apply_auto_profile()
+		prof_lbl.text = "Cihaz profili: %s" % str(GameState.settings.get("profile", ""))
+		toast("Grafik profili: " + str(GameState.settings["profile"]), 3.0), Vector2(0, 56))
+	_btn(settings_modal.get_node("V"), "Kontrol Düzenini Düzenle (düğmeleri taşı)", func(): main.controls.begin_edit(), Vector2(0, 56))
 	_btn(settings_modal.get_node("V"), "Geliştirici Tanılama Paneli", func():
 		close_all()
 		diag.open(main), Vector2(0, 56))
@@ -329,6 +342,18 @@ func _build_actions() -> void:
 	box.offset_bottom = -16
 	box.add_theme_constant_override("separation", 8)
 	root.add_child(box)
+	action_box = box
+	var mv := HBoxContainer.new()
+	mv.add_theme_constant_override("separation", 8)
+	box.add_child(mv)
+	crouch_btn = _btn(mv, "Çömel", func():
+		main.player.crouching = not main.player.crouching
+		crouch_btn.button_pressed = main.player.crouching, Vector2(111, 48))
+	crouch_btn.toggle_mode = true
+	autorun_btn = _btn(mv, "Oto Koş", func():
+		main.player.auto_run = not main.player.auto_run
+		autorun_btn.button_pressed = main.player.auto_run, Vector2(111, 48))
+	autorun_btn.toggle_mode = true
 	interact_btn = _btn(box, "Etkileşim", func(): main.do_interact(), Vector2(230, 66))
 	interact_btn.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
 	interact_btn.visible = false
@@ -748,9 +773,15 @@ func _process(delta: float) -> void:
 			an_view.rebuild()
 			_an_refresh()
 	var vs := get_viewport().get_visible_rect().size
-	joystick.set_rest(Vector2(150, vs.y - 150))
+	if main and main.controls:
+		joystick.set_rest(main.controls.joy_rest())
+	else:
+		joystick.set_rest(Vector2(150, vs.y - 150))
 	if main and main.player:
-		main.player.joy = joystick.value()
+		main.player.joy = joystick.value() if joystick.active or main.controls == null else main.controls.pad_move()
+		if crouch_btn:
+			crouch_btn.button_pressed = main.player.crouching
+			autorun_btn.button_pressed = main.player.auto_run
 
 
 # --- Dokunmatik girdi ---
@@ -762,12 +793,16 @@ func _over_ui(p: Vector2) -> bool:
 
 
 func _input(e: InputEvent) -> void:
+	if main and main.controls and main.controls.edit_input(e):
+		get_viewport().set_input_as_handled()
+		return
 	if e is InputEventScreenTouch:
 		var vs := get_viewport().get_visible_rect().size
 		if e.pressed:
 			if any_modal_open() or _over_ui(e.position):
 				return
-			if e.position.x < vs.x * 0.45 and e.position.y > vs.y * 0.4 and joy_index == -1:
+			var in_joy: bool = main.controls.joy_zone(e.position) if main and main.controls else (e.position.x < vs.x * 0.45 and e.position.y > vs.y * 0.4)
+			if in_joy and joy_index == -1:
 				joy_index = e.index
 				joystick.begin(e.position)
 			elif look_index == -1:

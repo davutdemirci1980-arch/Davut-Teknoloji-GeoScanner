@@ -186,7 +186,8 @@ var liftbags := 0
 var company := {}               # Company modülü durumu
 var rubble_hits := 0
 
-var settings := {"quality": 1, "fps": 60, "sens": 1.0, "volume": 0.8, "dynres": true, "autoq": true, "music": true, "narration": false, "tutorial": true}
+var settings := {"quality": 1, "fps": 60, "sens": 1.0, "volume": 0.8, "dynres": true, "autoq": true, "music": true, "narration": false, "tutorial": true,
+	"joy_size": 1.0, "left_hand": false, "gyro": false, "gyro_sens": 1.0, "layout": {}, "profile": ""}
 
 var world = null
 var player = null
