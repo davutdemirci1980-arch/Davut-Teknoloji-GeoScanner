@@ -669,6 +669,7 @@ func w_() -> World:
 func tutorial_tests() -> void:
 	var tu: Tutorial = m.tutor
 	GameState.tutorial_step = 0
+	GameState.settings["tutorial"] = true   # ekran görüntüsü betiği ayarı kapatıp kaydetmiş olabilir
 	m.ui.close_all()
 	tu._snapshot()
 	tu._process(0.1)
