@@ -221,6 +221,7 @@ func run(main) -> void:
 	await sea_tests()
 	await living_tests()
 	await holo_tests()
+	await fusion_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -660,6 +661,83 @@ func holo_tests() -> void:
 	check("Kâşif Merkezi'nde Holografik Analiz düğmesi", has_btn)
 	m.ui.close_all()
 	GameState.saved_scans = saved
+
+
+func fusion_tests() -> void:
+	var w := w_()
+	var eq0: Array = GameState.equipment.duplicate()
+	var dr0: int = GameState.upgrades["drone"]
+	var hist0: Array = GameState.fusion_history.duplicate()
+	GameState.fusion_history.clear()
+	for e in ["gpr", "rezistivite", "sismik", "tekne"]:
+		GameState.equipment.erase(e)
+	GameState.upgrades["drone"] = 0
+	var tk := first_of("kulce")
+	var r0 := ScanCenter.survey(w, Vector3(tk["x"], 0, tk["z"]), 0.0, 1)
+	check("Füzyon: ekipmansız yalnız manyetik sensör", r0["sensors"] == ["mag"])
+	for e in ["gpr", "rezistivite", "sismik"]:
+		GameState.equipment.append(e)
+	GameState.upgrades["drone"] = 1
+	var r := ScanCenter.survey(w, Vector3(tk["x"], 0, tk["z"]), 0.0, 2)
+	check("Füzyon: 5 kara sensörü, sonar karada yok", r["sensors"].size() == 5 and not r["sensors"].has("sonar"))
+	r["fusion"] = ScanCenter.fusion(r)
+	var cls := ScanCenter.classify(r)
+	var metal_near := false
+	for c in cls:
+		if c["label"] == "Metal kütle" and Vector2(c["wx"] - tk["x"], c["wz"] - tk["z"]).length() < 2.0:
+			metal_near = true
+	check("Otomatik sınıflandırma: külçe = metal kütle (doğru konum)", metal_near, str(cls.map(func(c): return c["label"])))
+	# boşluk: yeraltı odası
+	var va: AABB = w.voids[0]["aabb"]
+	var vc := va.get_center()
+	var rv := ScanCenter.survey(w, Vector3(vc.x, 0, vc.z), 0.0, 3)
+	rv["fusion"] = ScanCenter.fusion(rv)
+	var void_ok := false
+	for c in ScanCenter.classify(rv):
+		if "boşluk" in c["label"] or "Oda" in c["label"] or "Tünel" in c["label"]:
+			void_ok = true
+	check("Otomatik sınıflandırma: yeraltı odası boşluk olarak", void_ok)
+	# sensör karakteri: termal derini görmez, GPR ıslakta söner
+	var c_deep := {"metal": 0.0, "void": 1.0, "mineral": 0.0, "water": 0.0, "depth": 4.0}
+	check("Termal yalnız sığ, sismik derini görür", ScanCenter.sensor_value("therm", c_deep, 0.0, false) < 0.01 and ScanCenter.sensor_value("seis", c_deep, 0.0, false) > 0.5)
+	var c_mid := {"metal": 1.0, "void": 0.0, "mineral": 0.0, "water": 0.0, "depth": 2.0}
+	check("GPR ıslak zeminde zayıflar", ScanCenter.sensor_value("gpr", c_mid, 1.0, false) < ScanCenter.sensor_value("gpr", c_mid, 0.0, false) * 0.6)
+	# panel + kayıt
+	place(tk["x"], tk["z"] + 1.0)
+	GameState.battery = 100.0
+	m.ui.open_fusion()
+	await frames(1)
+	var fc: ScanCenter = m.ui.fusion
+	var msg := fc.survey_here()
+	check("Arazide tarama: kayıt + batarya", msg.begins_with("Füzyon taraması tamam") and GameState.fusion_history.size() == 1 and GameState.battery < 100.0, msg)
+	check("3D hacim + kesit görüntüsü", fc.voxel_count() > 0 and fc.slice_rect.texture != null)
+	var v0 := fc.voxel_count()
+	fc.set_layer(6)
+	check("Derinlik katmanı değişir (sığ katmanlar gizlenir)", fc.voxel_count() < v0)
+	fc.set_channel("res")
+	check("Kanal seçimi (rezistivite)", fc.channel == "res" and fc.channel_data() == fc.cur["data"]["res"])
+	fc.set_channel("fusion")
+	fc.set_section(8)
+	check("Etkileşimli düşey kesit", fc.section_row == 8 and fc.slice_rect.texture.get_height() == ScanCenter.LAYERS)
+	fc.set_section(-1)
+	fc.set_layer(0)
+	var back := ScanCenter.unpack(GameState.fusion_history[0])
+	check("Kayıt sıkıştırma birebir", back["data"]["mag"] == fc.cur["data"]["mag"])
+	# geçmiş karşılaştırma: hedef bulununca alan değişir
+	tk["found"] = true
+	fc.survey_here()
+	tk["found"] = false
+	var rep := ScanCenter.ai_report(fc.cur, fc.cur["cls"], fc._prev_same_area())
+	check("YZ raporu kurgusal + geçmiş karşılaştırma değişimi bulur", "kurgusal" in rep and "değişti — " in rep, rep.split("\n")[-1])
+	var has_btn := false
+	for c in m.ui.scan_row2.get_children():
+		if c is Button and c.text == "Füzyon":
+			has_btn = true
+	check("Arazide Füzyon düğmesi", has_btn)
+	m.ui.close_all()
+	GameState.equipment = eq0
+	GameState.upgrades["drone"] = dr0
+	GameState.fusion_history = hist0
 
 
 func w_() -> World:
@@ -1847,4 +1925,17 @@ func shots5(main, dir: String) -> void:
 	for i in 60:
 		await frames(1)
 	await snap(dir, "f5_11_holo_anomali")
+	m.ui.close_all()
+	for e in ["gpr", "rezistivite", "sismik"]:
+		GameState.buy_equipment(e)
+	GameState.upgrades["drone"] = 1
+	var tk := first_of("kulce")
+	place(tk["x"], tk["z"] + 1.0)
+	GameState.battery = 100.0
+	m.ui.open_fusion()
+	m.ui.fusion.survey_here()
+	m.ui.fusion.set_layer(1)
+	for i in 30:
+		await frames(1)
+	await snap(dir, "f5_12_tarama_merkezi")
 	m.get_tree().quit()

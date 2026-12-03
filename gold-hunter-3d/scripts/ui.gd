@@ -84,6 +84,7 @@ var _an4d_t := 0.0
 var an4d := false
 var lab: LabPanel
 var holo: HoloRoom
+var fusion: ScanCenter
 var restore: RestorePanel
 var photo: PhotoMode
 var adv_method := "caesar"
@@ -133,6 +134,9 @@ func _ready() -> void:
 	holo = HoloRoom.new()
 	root.add_child(holo)
 	touch_blockers.append(holo)
+	fusion = ScanCenter.new()
+	root.add_child(fusion)
+	touch_blockers.append(fusion)
 	restore = RestorePanel.new()
 	restore.ui = self
 	root.add_child(restore)
@@ -333,6 +337,7 @@ func _build_actions() -> void:
 	box.add_child(scan_row2)
 	_btn(scan_row2, "Analiz", func(): open_analysis(), Vector2(70, 54))
 	_btn(scan_row2, "Lab", func(): open_lab(), Vector2(56, 54))
+	_btn(scan_row2, "Füzyon", func(): open_fusion(), Vector2(76, 54))
 	det_btn = _btn(scan_row2, "Dedektör", func(): main.toggle_detector(), Vector2(92, 54))
 	_btn(scan_row2, "Zıpla", func(): main.player.jump_req = true, Vector2(60, 54))
 	var row3 := HBoxContainer.new()
@@ -657,6 +662,8 @@ func _modals() -> Array:
 		a.append(lab)
 	if holo != null:
 		a.append(holo)
+	if fusion != null:
+		a.append(fusion)
 	if restore != null:
 		a.append(restore)
 	return a
@@ -1221,6 +1228,11 @@ func open_camp() -> void:
 
 
 # --- Kâşif Merkezi: müze, açık artırma, bina geliştirme ---
+func open_fusion() -> void:
+	close_all()
+	fusion.open(main)
+
+
 func open_holo() -> void:
 	close_all()
 	holo.open(main)
@@ -1241,6 +1253,7 @@ func open_hq() -> void:
 		b.toggle_mode = true
 		b.button_pressed = hq_tab == tv
 	_btn(tabs, "Holografik Analiz", func(): open_holo(), Vector2(220, 50))
+	_btn(tabs, "Tarama Merkezi", func(): open_fusion(), Vector2(200, 50))
 	match hq_tab:
 		"museum":
 			_label(hq_list, "Müze bonusu: satışlarda +%%%.1f (eser başına %%0.5, en çok %%25). Son 6 eser binada sergilenir." % (minf(0.25, GameState.museum.size() * 0.005) * 100), 16, Color(0.6, 1, 0.6))

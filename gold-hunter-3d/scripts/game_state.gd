@@ -42,6 +42,8 @@ const EQUIPMENT := {
 	"tekne": {"name": "Keşif Teknesi", "desc": "Deniz bölgesinde sürülebilir tekne + multibeam sonar ile taban haritası.", "price": 2800, "level": 3},
 	"liftbag": {"name": "Kaldırma Balonu", "desc": "Ağır bir eseri deniz tabanından yüzeye çıkarır (tek kullanımlık).", "price": 120, "level": 2, "consumable": true},
 	"rov": {"name": "Su Altı Robotu (ROV)", "desc": "Tekneden kumanda edilen kameralı, ışıklı robot; 40 m kablo, balon bağlayabilir.", "price": 4000, "level": 6},
+	"rezistivite": {"name": "Rezistivite Seti", "desc": "Füzyon merkezi: boşluk (yüksek direnç) ve yeraltı suyu (düşük direnç).", "price": 2500, "level": 4},
+	"sismik": {"name": "Sismik Sensör", "desc": "Füzyon merkezi: derindeki büyük boşluklar, kaba çözünürlük.", "price": 5000, "level": 7},
 	"laptop": {"name": "Taşınabilir Analiz Bilgisayarı", "desc": "Analiz ekranında 4D: derinlik katmanlarını zaman içinde oynatır.", "price": 1500, "level": 3},
 }
 const HQ_PRICES := [2500, 6000, 15000]   # merkez binası seviye 1..3
@@ -178,6 +180,7 @@ var drone_pois: Array = []      # [[x, z, tür]] drone ile işaretlenen ilgi nok
 var tutorial_step := -1
 var assist_mul := 1.0           # uyarlanır yardım dedektör çarpanı (kaydedilmez)
 var sea := {}                   # deniz bölgesi: found, revealed, boat
+var fusion_history: Array = []  # tarama merkezi füzyon kayıtları
 var living := {}                # yaşayan dünya: day, events, fissures, cave_open
 var liftbags := 0
 var company := {}               # Company modülü durumu
@@ -742,7 +745,7 @@ func save_game() -> void:
 		"set_rewards": set_rewards, "explored": Marshalls.raw_to_base64(explored.compress(FileAccess.COMPRESSION_DEFLATE)) if explored.size() > 0 else "",
 		"story_step": story_step, "hint_targets": hint_targets, "legend_map": legend_map, "rival_taken": rival_taken,
 		"beat_rivals": beat_rivals, "camp": camp, "atv_pos": atv_pos, "side_quest": side_quest, "earned_total": earned_total,
-		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used, "drone_pois": drone_pois, "company": company, "sea": sea, "living": living, "liftbags": liftbags, "tutorial_step": tutorial_step,
+		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used, "drone_pois": drone_pois, "company": company, "sea": sea, "living": living, "fusion_history": fusion_history, "liftbags": liftbags, "tutorial_step": tutorial_step,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -848,6 +851,7 @@ func load_game() -> void:
 	company = d.get("company", {})
 	sea = d.get("sea", {})
 	living = d.get("living", {})
+	fusion_history = d.get("fusion_history", [])
 	liftbags = int(d.get("liftbags", 0))
 	tutorial_step = int(d.get("tutorial_step", -1))
 	if int(d.get("version", 1)) < 3:
@@ -942,6 +946,7 @@ func reset_game() -> void:
 	company = {}
 	sea = {}
 	living = {}
+	fusion_history = []
 	liftbags = 0
 	tutorial_step = 0
 	assist_mul = 1.0
