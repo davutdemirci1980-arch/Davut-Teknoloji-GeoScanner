@@ -274,14 +274,16 @@ static func compare(a: Dictionary, b: Dictionary) -> String:
 	var d := Vector2(float(a["cx"]) - float(b["cx"]), float(a["cz"]) - float(b["cz"])).length()
 	if d > 3.0:
 		return "Geçmiş karşılaştırma: önceki tarama %.0f m uzakta, aynı alan değil." % d
-	var fa := fusion(a)
-	var fb := fusion(b)
+	# ham sensör verisi karşılaştırılır (ortak sensörler); gürültü payının üstündeki farklar sayılır
 	var changed := 0
-	for i in fa.size():
-		if absf(fa[i] - fb[i]) > 0.3:
-			changed += 1
+	var total := N * N * LAYERS
+	for i in total:
+		for s in a["sensors"]:
+			if b["data"].has(s) and absf(float(a["data"][s][i]) - float(b["data"][s][i])) > 0.25:
+				changed += 1
+				break
 	return "Geçmiş karşılaştırma (gün %d → %d): %d hücre (%%%d) değişti%s." % [int(a["day"]), int(b["day"]), changed,
-		int(changed * 100.0 / fa.size()), " — kazı/deprem ya da bulunan eser" if changed > 5 else ", alan sabit"]
+		int(changed * 100.0 / total), " — kazı/deprem ya da bulunan eser" if changed > 5 else ", alan sabit"]
 
 
 # ============================================================ kayıt
