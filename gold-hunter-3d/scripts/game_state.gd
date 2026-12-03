@@ -185,6 +185,7 @@ var drone_pois: Array = []      # [[x, z, tür]] drone ile işaretlenen ilgi nok
 var tutorial_step := -1
 var assist_mul := 1.0           # uyarlanır yardım dedektör çarpanı (kaydedilmez)
 var sea := {}                   # deniz bölgesi: found, revealed, boat
+var civ := {}                    # kayıp uygarlıklar: keşif, tablet, halka, kasa durumu
 var machines := {}               # iş makineleri durumu (yakıt, bakım, parçalar, konum)
 var relations := {}              # YZ karakter ilişkileri (−100..100)
 var reputation := 0
@@ -762,7 +763,7 @@ func save_game() -> void:
 		"set_rewards": set_rewards, "explored": Marshalls.raw_to_base64(explored.compress(FileAccess.COMPRESSION_DEFLATE)) if explored.size() > 0 else "",
 		"story_step": story_step, "hint_targets": hint_targets, "legend_map": legend_map, "rival_taken": rival_taken,
 		"beat_rivals": beat_rivals, "camp": camp, "atv_pos": atv_pos, "side_quest": side_quest, "earned_total": earned_total,
-		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used, "drone_pois": drone_pois, "company": company, "sea": sea, "living": living, "fusion_history": fusion_history, "economy": economy, "relations": relations, "machines": machines, "reputation": reputation, "merchant": merchant, "rep_quest": rep_quest, "liftbags": liftbags, "tutorial_step": tutorial_step,
+		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used, "drone_pois": drone_pois, "company": company, "sea": sea, "living": living, "fusion_history": fusion_history, "economy": economy, "relations": relations, "machines": machines, "civ": civ, "reputation": reputation, "merchant": merchant, "rep_quest": rep_quest, "liftbags": liftbags, "tutorial_step": tutorial_step,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -872,6 +873,7 @@ func load_game() -> void:
 	economy = d.get("economy", {})
 	relations = d.get("relations", {})
 	machines = d.get("machines", {})
+	civ = d.get("civ", {})
 	reputation = int(d.get("reputation", 0))
 	merchant = d.get("merchant", {})
 	rep_quest = d.get("rep_quest", {})
@@ -973,6 +975,7 @@ func reset_game() -> void:
 	economy = {}
 	relations = {}
 	machines = {}
+	civ = {}
 	reputation = 0
 	merchant = {}
 	rep_quest = {}

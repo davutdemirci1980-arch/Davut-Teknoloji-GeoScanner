@@ -47,6 +47,7 @@ var in_sea := false
 var living: LivingWorld
 var controls: Controls
 var moment: TreasureMoment
+var civs: Civilizations
 var machines: Machines
 var _quest_t := 0.0
 var _mud_warned := false
@@ -99,6 +100,10 @@ func _ready() -> void:
 	add_child(controls)
 	controls.setup(self)
 	machines.setup(self)
+	civs = Civilizations.new()
+	civs.name = "Civilizations"
+	add_child(civs)
+	civs.setup(self)
 	ui.minimap.setup(world, player)
 	ui.minimap.main = self
 	ui.compass.player = player
@@ -771,6 +776,13 @@ func _update_interact() -> void:
 			var e := world.entrance_pos()
 			if Vector2(pp.x - e.x, pp.z - e.z).length() < 3.2:
 				interact_kind = "enter"
+		if interact_kind == "" and not player.driving:
+			var cr: Array = civs.interact_at(pp)
+			if cr[0] != "":
+				interact_kind = cr[0]
+				interact_obj = cr[2]
+				ui.set_interact(cr[1])
+				return
 		if interact_kind == "" and player.driving and machines.cur != "":
 			interact_kind = "mach_off"
 		if interact_kind == "" and player.driving:
@@ -857,6 +869,9 @@ func do_interact() -> void:
 			if r != "":
 				ui.toast(r, 3.5)
 		"mach_off": machines.exit()
+		"civ_tab", "civ_mech": ui.open_civ(interact_kind, int(interact_obj))
+		"civ_vault":
+			ui.toast(civs.open_vault(int(interact_obj)), 4.5)
 		"npc": ui.open_dialog(interact_obj)
 		"camp": ui.open_camp()
 		"hq": ui.open_hq()

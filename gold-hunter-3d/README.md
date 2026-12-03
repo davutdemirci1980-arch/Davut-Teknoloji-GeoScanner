@@ -39,6 +39,22 @@ Kayıt `user://gold_hunter_save.json` içinde tutulur (sürüm 3); Faz 1–3 kay
 
 **Faz 4'te olmayanlar (dürüst not):** video kaydı (Godot'un film yazıcısı oyun içinde/Android'de çalışmaz), alan derinliği (GL Compatibility desteklemez), kırıcı ve ekskavatör için ayrı 3D model (kazma/kürek animasyonu kullanılır), yeni yeraltı şehirleri/mekanizmaları, sıcaklığa göre kalite (Android sıcaklık API'si Godot'ta yok; FPS'e göre otomatik kalite var).
 
+### Faz 5 (v0.5.0)
+
+| Sistem | Ne yapar | Dosya |
+|---|---|---|
+| Su altı | Deniz bölgesi, dalış, oksijen, tekne, ROV, batıklar, deniz tabanı haritası | `sea.gd`, `sea_hud.gd`, `seabed_map.gd` |
+| Yaşayan dünya | Mevsimler, kar, kum fırtınası, su birikintisi, deprem, yarıklar | `living_world.gd` |
+| Tarama merkezi / holografik oda | 6 sensör füzyonu, geçmiş karşılaştırma, 3B holografik analiz | `scan_center.gd`, `holo_room.gd` |
+| Hazine anları | Sinematik kamera, sandık yükselir, fiziksel altın/mücevher, uygarlık müziği | `treasure_moment.gd` |
+| Ekonomi | Piyasa endeksleri, ticaret merkezleri, yatırımlar, kendi dedektör modelin, grafikler | `economy.gd`, `line_chart.gd` |
+| YZ karakterler | İlişki/itibar, itibar görevleri, dinamik diyalog, rutinler, tüccar kararları, davranış ağacı | `ai_social.gd`, `npcs.gd` |
+| İş makineleri | Ekskavatör, paletli, vinç, kamyon (fiziksel yük), mobil lab; yakıt, bakım, parça | `machines.gd` |
+| Kayıp uygarlıklar | 6 uygarlık: yeraltı sarayı, piramit, altın tapınak, dağ şehri, çok katlı kompleks, rasathane; şifreli tablet, halka mekanizması, kasa, bağlı hikâye, uygarlığa özgü müzik ve mühür | `civilizations.gd` |
+| Kontroller / tanı | Gamepad, jiroskop, düzen editörü, 120 FPS, tanı paneli | `controls.gd`, `diag_panel.gd` |
+
+**Faz 5'te eksik kalanlar (dürüst not):** fiziksel cihaz testi yapılamadı (bağlı telefon yok); gerçek PBR/ekran-uzayı yansıma, GPU parçacık ve bölgesel akış (GL Compatibility/mobil sınırları nedeniyle mevcut LOD + CPU parçacık havuzu kullanılıyor); su altında uzak karanın oluşturduğu açık renkli bant düzeltilmedi.
+
 ## Çalıştırma / test
 ```bash
 godot --path gold-hunter-3d                                              # menüden oyna

@@ -1289,7 +1289,7 @@ func open_hq() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 8)
 	hq_list.add_child(tabs)
-	for tb in [["museum", "Müze (%d)" % GameState.museum.size()], ["auction", "Açık Artırma"], ["company", "Şirket"], ["economy", "Ekonomi"], ["machines", "Makineler"], ["build", "Bina"]]:
+	for tb in [["museum", "Müze (%d)" % GameState.museum.size()], ["auction", "Açık Artırma"], ["company", "Şirket"], ["economy", "Ekonomi"], ["machines", "Makineler"], ["civ", "Uygarlıklar"], ["build", "Bina"]]:
 		var tv: String = tb[0]
 		var b := _btn(tabs, tb[1], func():
 			hq_tab = tv
@@ -1347,6 +1347,8 @@ func open_hq() -> void:
 			_economy_tab()
 		"machines":
 			_machines_tab()
+		"civ":
+			_civ_tab()
 		"build":
 			_label(hq_list, "Merkez seviyesi: %d/3\n• Her seviye: satışlarda +%%5, +1 açık artırma slotu\n• Seviye 2: üst kat · Seviye 3: altın kubbe" % GameState.hq_level, 18)
 			var p := GameState.hq_price()
@@ -1361,6 +1363,34 @@ func open_hq() -> void:
 				open_hq(), Vector2(0, 56))
 			b.disabled = p < 0 or GameState.money < p
 	hq_panel.visible = true
+
+
+func _civ_tab() -> void:
+	_label(hq_list, "Kayıp uygarlıklar: %d/6 kasa açıldı. Her kasa bir sonraki uygarlığın mührünü verir." % Civilizations.opened_count(), 18, Color(1, 0.85, 0.4))
+	for e in main.civs.summary():
+		var col := Color(1, 1, 1) if e["found"] else Color(0.65, 0.65, 0.65)
+		_label(hq_list, "%s %s · %s · konum %s" % ["●" if e["found"] else "○", e["title"], e["status"], e["pos"]], 17, col)
+		if e["story"] != "":
+			_label(hq_list, "   „%s“" % e["story"], 15, Color(0.75, 0.9, 1.0))
+
+
+## Uygarlık tableti / halka mekanizması ekranı (diyalog panelini kullanır)
+func open_civ(kind: String, i: int, last := "") -> void:
+	close_all()
+	for c in dialog_body.get_children():
+		c.queue_free()
+	var r: Array = main.civs.tablet_menu(i) if kind == "civ_tab" else main.civs.mech_menu(i)
+	dialog_panel.get_node("V").get_child(0).get_child(0).text = "%s — %s" % [Catalog.CULTURES[i], "Şifreli Tablet" if kind == "civ_tab" else "Halka Mekanizması"]
+	_label(dialog_body, r[0], 19)
+	if last != "":
+		_label(dialog_body, "» " + last, 17, Color(0.6, 1.0, 0.6))
+	for o in r[1]:
+		var cbk: Callable = o[2]
+		var b := _btn(dialog_body, o[0], func():
+			open_civ(kind, i, str(cbk.call())), Vector2(0, 54))
+		b.disabled = not o[1]
+	_btn(dialog_body, "Kapat", func(): dialog_panel.visible = false, Vector2(0, 50))
+	dialog_panel.visible = true
 
 
 func _machines_tab() -> void:

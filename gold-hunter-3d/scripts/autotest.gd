@@ -232,6 +232,7 @@ func run(main) -> void:
 	await economy_tests()
 	await ai_tests()
 	await machine_tests()
+	await civ_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -1045,6 +1046,75 @@ func ai_tests() -> void:
 	AISocial.give_gift("Neşeli Nermin")
 	check("Hediye ilişkiyi artırır", AISocial.rel("Neşeli Nermin") > before)
 	GameState.relations.clear()
+
+
+func civ_tests() -> void:
+	var cv: Civilizations = m.civs
+	var w := w_()
+	check("6 kayıp uygarlık alanı, her biri ayrı mimari", cv.sites.size() == 6 and Civilizations.ARCH.size() == 6)
+	var ok := true
+	for st in cv.sites:
+		var p: Vector3 = st["pos"]
+		if World.river_dist(p.x, p.z) < 8.0 or w.in_lake(p.x, p.z) or absf(p.x) > 62 or absf(p.z) > 62:
+			ok = false
+	check("Alanlar nehir/göl dışında, harita içinde", ok)
+	check("Her uygarlığın kendi ortam müziği", Civilizations.ambient(0).data != Civilizations.ambient(4).data and Civilizations.ambient(2).loop_mode == AudioStreamWAV.LOOP_FORWARD)
+	var st0: Dictionary = cv.sites[0]
+	place(st0["pos"].x, st0["pos"].z + 6.0)
+	await m.get_tree().create_timer(0.7).timeout
+	check("Yaklaşınca keşif + müzik", Civilizations.flag("found", 0) and st0["music"].playing)
+	place(st0["tablet"].x, st0["tablet"].z + 0.8)
+	m._update_interact()
+	check("Tablet etkileşimi", m.interact_kind == "civ_tab")
+	m.do_interact()
+	check("Tablet ekranı açılır (seçenekli)", m.ui.dialog_panel.visible and m.ui.dialog_body.get_child_count() >= 4)
+	m.ui.close_all()
+	check("Kasa önce kilitli", cv.open_vault(0, false).begins_with("Kasa kilitli"))
+	check("Şifre: yanlış sözcük reddedilir", cv.solve_tablet(0, "YANLIS").begins_with("Yanlış") and not Civilizations.flag("tab", 0))
+	check("Şifreleme tutarlı (Sezar)", Civilizations.encode(Civilizations.answer(0), 26 - Civilizations.shift(0) % 26) != "" and Civilizations.encode(Civilizations.encode("KAPI", 5), 21) == "KAPI")
+	check("Tablet çözülür", cv.solve_tablet(0, Civilizations.answer(0)).begins_with("Tablet çözüldü") and Civilizations.flag("tab", 0))
+	check("İkinci uygarlık mühürsüz kilitli", not Civilizations.unlocked(1) and cv.solve_tablet(1, Civilizations.answer(1)) == "Tablet kilitli.")
+	var tg := Civilizations.target(0)
+	for k in 3:
+		for n in 6:
+			if Civilizations.rings_of(0)[k] == tg[k]:
+				break
+			cv.turn_ring(0, k)
+	check("Halka mekanizması çözülür, halkalar 3B döner", cv.mech_ok(0) and absf(st0["rings"][0].rotation.y - TAU * tg[0] / 6.0) < 0.01)
+	var inv0 := GameState.inventory.size()
+	var door: Node3D = st0["door"]
+	var dy := door.position.y
+	var msg := cv.open_vault(0, true)
+	await frames(2)
+	check("Kasa açılır: hazine anı + uygarlık müziği", Civilizations.flag("vault", 0) and m.moment.active, msg)
+	for i in 400:
+		await frames(1)
+		if not m.moment.active:
+			break
+	var relic := false
+	for it in GameState.inventory:
+		if "Toprak Mührü" in str(it["name"]):
+			relic = true
+	check("Mühür + uygarlık eserleri verildi, kapı indi", relic and GameState.inventory.size() >= inv0 + 3 and door.position.y < dy - 1.0)
+	check("Bağlı hikâye: sonraki uygarlık açıldı", Civilizations.unlocked(1))
+	var money0 := GameState.money
+	for i in range(1, 6):
+		cv.solve_tablet(i, Civilizations.answer(i))
+		var tgi := Civilizations.target(i)
+		for k in 3:
+			while Civilizations.rings_of(i)[k] != tgi[k]:
+				cv.turn_ring(i, k)
+		cv.open_vault(i, false)
+	check("Altı mühür: Yıldız Kapısı final ödülü", Civilizations.opened_count() == 6 and Civilizations.s()["final"] and GameState.money >= money0 + 20000)
+	GameState.save_game()
+	var snap: Dictionary = GameState.civ.duplicate(true)
+	GameState.load_game()
+	check("Uygarlık ilerlemesi kaydedilir/yüklenir", Civilizations.opened_count() == 6 and str(GameState.civ["tab"]) == str(snap["tab"]))
+	m.ui.hq_tab = "civ"
+	m.ui.open_hq()
+	check("Merkez 'Uygarlıklar' sekmesi dolu", m.ui.hq_list.get_child_count() >= 8)
+	m.ui.close_all()
+	m.ui.hq_tab = "museum"
 
 
 func machine_tests() -> void:
@@ -2362,4 +2432,14 @@ func shots5(main, dir: String) -> void:
 	for i in 40:
 		await frames(1)
 	await snap(dir, "f5_14_kamyon_yuk")
+	mc.exit()
+	GameState.time_of_day = 11.0
+	for ci in [1, 2, 5]:
+		var st: Dictionary = m.civs.sites[ci]
+		place(st["pos"].x + 4.0, st["pos"].z + 13.0)
+		m.player.yaw = atan2(-4.0, -13.0) + PI
+		m.player.pitch = -0.05
+		for i in 30:
+			await frames(1)
+		await snap(dir, "f5_15_uygarlik_%d" % ci)
 	m.get_tree().quit()
