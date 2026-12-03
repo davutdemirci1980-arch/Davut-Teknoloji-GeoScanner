@@ -41,6 +41,9 @@ var vehicles: Vehicles
 var quest: QuestEngine
 var audio: AudioDirector
 var tutor: Tutorial
+var sea: Sea
+var sea_hud: SeaHud
+var in_sea := false
 var _quest_t := 0.0
 var _mud_warned := false
 var reverb: AudioEffectReverb
@@ -98,6 +101,19 @@ func _ready() -> void:
 	audio = AudioDirector.new()
 	audio.main = self
 	add_child(audio)
+	sea = Sea.new()
+	sea.name = "Sea"
+	sea.main = self
+	add_child(sea)
+	sea.build()
+	sea.visible = false
+	world.sea = sea
+	sea_hud = SeaHud.new()
+	sea_hud.main = self
+	sea_hud.sea = sea
+	sea_hud.visible = false
+	ui.root.add_child(sea_hud)
+	ui.touch_blockers.append(sea_hud.map_view)
 	tutor = Tutorial.new()
 	tutor.main = self
 	add_child.call_deferred(tutor)
@@ -116,6 +132,9 @@ func _ready() -> void:
 		if a == "--autotest":
 			_tester = AutoTest.new()
 			_tester.run.call_deferred(self)
+		elif a.begins_with("--shots5="):
+			_tester = AutoTest.new()
+			_tester.shots5.call_deferred(self, a.substr(9))
 		elif a.begins_with("--shots4="):
 			_tester = AutoTest.new()
 			_tester.shots4.call_deferred(self, a.substr(9))
@@ -316,7 +335,12 @@ func _process(delta: float) -> void:
 	_time += delta
 	vib_cd -= delta
 	_quest_t += delta
-	if _quest_t >= 0.5 and quest != null and not in_cave:
+	if in_sea:
+		var smsg := sea.tick(delta)
+		if smsg != "":
+			ui.toast(smsg, 4.5)
+		player.flashlight.visible = sea.diver_depth() > 7.0 and not sea.driving
+	if _quest_t >= 0.5 and quest != null and not in_cave and not in_sea:
 		for cm in Company.tick():
 			ui.toast(cm, 5.0)
 		var qm := quest.tick(_quest_t, player.global_position)
@@ -326,7 +350,7 @@ func _process(delta: float) -> void:
 			play_chime()
 	var s := 0.0
 	cur_target = null
-	if detector_on and not in_cave and scanning == null and not player.driving and GameState.battery > 0.0:
+	if detector_on and not in_cave and not in_sea and scanning == null and not player.driving and GameState.battery > 0.0:
 		var d := GameState.det()
 		var r := world.signal_at(coil_pos(), GameState.detector_range(), d["mineral_rej"])
 		s = r["s"]
@@ -406,6 +430,9 @@ func _feed_tone() -> void:
 
 # --- Kazı ---
 func do_dig() -> void:
+	if in_sea:
+		ui.toast("Denizde eserlere yaklaşıp etkileşim düğmesini kullan (kumu açar / çantaya alır).")
+		return
 	if in_cave:
 		ui.toast("Burada kazı yapılamaz.")
 		return
@@ -695,6 +722,12 @@ func _update_interact() -> void:
 	interact_kind = ""
 	interact_obj = null
 	var pp := player.global_position
+	if in_sea:
+		var r: Array = sea.interact_kind(pp)
+		interact_kind = r[0]
+		interact_obj = r[2]
+		ui.set_interact(r[1])
+		return
 	if in_cave:
 		for c in underground.chests:
 			if not c["opened"] and pp.distance_to(c["node"].global_position) < 2.3:
@@ -731,6 +764,8 @@ func _update_interact() -> void:
 			interact_kind = "camp"
 		if interact_kind == "" and vehicles.near_hq(pp):
 			interact_kind = "hq"
+		if interact_kind == "" and not player.driving and pp.distance_to(world.harbor_pos()) < 3.0:
+			interact_kind = "sea_go"
 	match interact_kind:
 		"chest": ui.set_interact("Sandığı Aç")
 		"pedestal": ui.set_interact("Sembolü Çevir (%s)" % Underground.SYMBOLS[GameState.puzzle_state[interact_obj]])
@@ -742,11 +777,22 @@ func _update_interact() -> void:
 		"npc": ui.set_interact("Konuş: %s" % interact_obj["name"])
 		"camp": ui.set_interact("Kamp (Uyu / Şarj)")
 		"hq": ui.set_interact("Kâşif Merkezi")
+		"sea_go": ui.set_interact("Deniz Bölgesine Git")
 		_: ui.set_interact("")
 
 
 func do_interact() -> void:
+	if in_sea:
+		if interact_kind == "sea_exit":
+			set_sea(false)
+		elif interact_kind != "":
+			var m := sea.do_interact(interact_kind, interact_obj)
+			if m != "":
+				ui.toast(m, 4.0)
+			GameState.save_game()
+		return
 	match interact_kind:
+		"sea_go": set_sea(true)
 		"chest":
 			var extra: Array = [["Kayıp Hazine Tacı", 3000], ["Antik Mühür", 450]] if interact_obj["id"] == 1004 else []
 			_open_chest(interact_obj, 4 + randi() % 3, true, extra)
@@ -782,6 +828,35 @@ func do_interact() -> void:
 		"npc": ui.open_dialog(interact_obj)
 		"camp": ui.open_camp()
 		"hq": ui.open_hq()
+
+
+func set_sea(v: bool) -> void:
+	if v == in_sea:
+		return
+	if v:
+		if player.driving:
+			vehicles.toggle_drive()
+		if vehicles.flying:
+			vehicles.stop_drone()
+		GameState.save_game()
+	in_sea = v
+	if v:
+		sea.enter()
+		player.detector.visible = false
+		ui.minimap.visible = false
+		sea_hud.visible = true
+		ui.toast("Deniz bölgesi: iskeleden suya gir. Oksijenini izle!", 4.0)
+	else:
+		sea.leave()
+		sea_hud.visible = false
+		sea_hud.map_view.visible = false
+		ui.minimap.visible = true
+		player.flashlight.visible = false
+		player.set_underground(false)
+		var h := world.harbor_pos()
+		player.global_position = h + Vector3(-1.2, 0.4, 0)
+		player.velocity = Vector3.ZERO
+		GameState.save_game()
 
 
 func _set_cave(v: bool) -> void:

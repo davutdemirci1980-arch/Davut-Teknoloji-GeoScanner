@@ -30,6 +30,8 @@ var tool_btn: Button
 var dig_btn: Button
 var tool_row: HBoxContainer
 var scan_row2: HBoxContainer
+var det_panel: PanelContainer
+var _sea_hud_state := false
 var compass: Compass
 var minimap: MiniMap
 
@@ -269,6 +271,7 @@ func _build_detector_panel() -> void:
 	det.custom_minimum_size = Vector2(320, 0)
 	det.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(det)
+	det_panel = det
 	var dv := VBoxContainer.new()
 	dv.add_theme_constant_override("separation", 2)
 	det.add_child(dv)
@@ -670,8 +673,12 @@ func update_detector(s: float, t, on: bool, hole: float, underground: bool) -> v
 	nv_rect.visible = GameState.light_mode == "nightvision" and GameState.has_eq("nightvision") and (underground or main.atmo.is_night())
 	var fill: StyleBoxFlat = signal_bar.get_theme_stylebox("fill")
 	fill.bg_color = Color(0.2, 0.8, 0.3).lerp(Color(1.0, 0.2, 0.1), s)
-	dig_btn.visible = not underground
-	tool_row.visible = not underground
+	dig_btn.visible = not underground and not main.in_sea
+	tool_row.visible = not underground and not main.in_sea
+	if main.in_sea != _sea_hud_state:
+		_sea_hud_state = main.in_sea
+		scan_row2.visible = not main.in_sea
+		det_panel.visible = not main.in_sea
 	energy_bar.value = GameState.energy
 	clock_lbl.text = "%s  %s" % [main.atmo.time_text(), main.atmo.weather_name()] if not underground else "Yeraltı"
 	if underground:

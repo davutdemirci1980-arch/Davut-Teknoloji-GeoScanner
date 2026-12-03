@@ -218,6 +218,7 @@ func run(main) -> void:
 	await photo_tests()
 	await audio_tests()
 	tutorial_tests()
+	await sea_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -377,6 +378,141 @@ func drone_tests() -> void:
 		v._drone_step(0.05)
 	check("Drone eve iner (batarya bitmeden)", not v.flying and v.hud == null)
 	v.drone_mode = "camera"
+
+
+func sea_tests() -> void:
+	var sea: Sea = m.sea
+	var hp: Vector3 = w_().harbor_pos()
+	place(hp.x - 1.0, hp.z)
+	m._update_interact()
+	check("Göl kıyısında liman: Deniz Bölgesine Git", m.interact_kind == "sea_go")
+	m.do_interact()
+	await frames(2)
+	check("Deniz bölgesine geçildi (HUD + iskele)", m.in_sea and sea.visible and m.sea_hud.visible and Sea.local(m.player.global_position).distance_to(Sea.DOCK) < 4.0)
+	check("Deniz tabanı: sığ kıyı, derin hendek, batık şehir platosu", sea.depth_at(Sea.DOCK) < 1.5 and sea.depth_at(Sea.TRENCH) > 18.0 and absf(sea.depth_at(Sea.CITY) - 13.5) < 2.0,
+		"%.1f / %.1f / %.1f m" % [sea.depth_at(Sea.DOCK), sea.depth_at(Sea.TRENCH), sea.depth_at(Sea.CITY)])
+	# dalış takımı olmadan sınır ve oksijen
+	var lp := Vector2(0, 5)
+	m.player.global_position = Sea.to_world(lp, -1.5)
+	m.player.velocity = Vector3.ZERO
+	await m.get_tree().physics_frame
+	m._process(0.016)
+	check("Derin suda yüzme modu", m.player.swimming)
+	m.player.global_position.y = -8.0
+	sea.tick(0.016)
+	check("Dalış takımı yokken 3 m sınırı", sea.diver_depth() <= Sea.SNORKEL_DEPTH + 0.01, "%.2f m" % sea.diver_depth())
+	var o0 := sea.oxygen
+	for i in 20:
+		sea.tick(0.1)
+	check("Su altında oksijen azalır", sea.oxygen < o0 - 1.5, "%.1f → %.1f" % [o0, sea.oxygen])
+	GameState.money += 30000
+	GameState.xp = GameState.xp_for(8)
+	check("Dalış takımı, tekne, balon, ROV satın alınır", GameState.buy_equipment("dalis") == "OK" and GameState.buy_equipment("tekne") == "OK" \
+		and GameState.buy_equipment("liftbag") == "OK" and GameState.buy_equipment("rov") == "OK" and GameState.liftbags == 1)
+	check("Dalış takımıyla oksijen 180 sn, 30 m", sea.max_oxygen() == 180.0 and sea.max_dive_depth() == 30.0)
+	sea.boat.visible = true
+	# oksijen bitince bayılma, çanta kaybı
+	var small = null
+	for t in sea.targets:
+		if not t["heavy"] and float(t["buried"]) == 0.0 and t["state"] == "bed":
+			small = t
+			break
+	var r := sea.take_small(small)
+	check("Küçük eser dalış çantasına", sea.bag.size() == 1 and small["state"] == "bag", r)
+	m.player.global_position = Sea.to_world(lp, -5.0)
+	sea.oxygen = 0.5
+	sea.tick(1.0)
+	check("Oksijen bitince bayılma: iskeleye, çanta dibe düşer", sea.bag.is_empty() and small["state"] == "bed" and Sea.local(m.player.global_position).distance_to(Sea.DOCK) < 4.0)
+	# gömülü eser: kum açma
+	var bur = null
+	for t in sea.targets:
+		if float(t["buried"]) > 0.0 and t["state"] == "bed":
+			bur = t
+			break
+	var y0: float = bur["node"].global_position.y
+	sea.take_small(bur)
+	check("Gömülü eser: kum açılır, eser yükselir, su bulanır", bur["node"].global_position.y > y0 and sea.turbidity > 0.2)
+	while float(bur["buried"]) > 0.0:
+		sea.take_small(bur)
+	# yüzeye çıkarma: çanta iskelede teslim
+	var inv0 := GameState.inventory.size()
+	sea.take_small(small)
+	m.player.global_position = Sea.to_world(Sea.DOCK + Vector2(1.5, 0), 0.6)
+	sea.tick(0.1)
+	check("Çanta yüzeyde iskelede envantere geçer", GameState.inventory.size() == inv0 + 1 and small["state"] == "found" and GameState.sea["found"].has(int(small["id"])))
+	# ağır eser: balon
+	var heavy = null
+	for t in sea.targets:
+		if t["heavy"] and t["state"] == "bed":
+			heavy = t
+			break
+	var rr := sea.attach_liftbag(heavy)
+	check("Kaldırma balonu bağlanır", heavy["state"] == "rising" and GameState.liftbags == 0, rr)
+	for i in 200:
+		sea._process(0.1)
+		if heavy["state"] == "floating":
+			break
+	check("Ağır eser yüzeye çıkar ve yüzer", heavy["state"] == "floating" and heavy["node"].global_position.y > -0.2)
+	# tekne + sonar
+	sea.boat_lp = Vector2(-30, -10)
+	sea.boat_yaw = -PI / 2
+	sea.board(true)
+	check("Tekneye binildi (tekne kamerası)", sea.driving and sea._boat_cam.current)
+	var r0 := sea.revealed_ratio()
+	sea.sonar_on = true
+	for i in 120:
+		sea.drive_boat(0.1, Vector2(0, -1))
+	check("Tekne ilerler ve multibeam sonar tabanı haritalar", sea.boat_lp.x > -25.0 and sea.revealed_ratio() > r0 + 0.02, "%.1f%% → %.1f%%" % [r0 * 100, sea.revealed_ratio() * 100])
+	check("Sığa oturmaz: tekne derin suda kalır", sea.depth_at(sea.boat_lp) > 1.0)
+	# heavy'yi tekneye al
+	sea.boat_lp = Sea.local(heavy["node"].global_position) + Vector2(1.0, 0)
+	var ik: Array = sea.interact_kind(m.player.global_position)
+	check("Yüzen eser tekneye alınabilir", ik[0] == "load")
+	var inv1 := GameState.inventory.size()
+	sea.do_interact("load", ik[2])
+	check("Ağır eser envantere", GameState.inventory.size() == inv1 + 1 and heavy["state"] == "found")
+	# ROV
+	sea.board(false)
+	sea.board(true)
+	var lr := sea.launch_rov()
+	check("ROV indirildi (kamera + ışık)", sea.rov_on and sea.rov_cam.current, lr)
+	var rp0 := sea.rov.global_position
+	for i in 30:
+		sea.rov_step(0.1, Vector2(0, -1), -1.0, 0.0)
+	check("ROV hareket eder ve dibe iner, tabanın altına girmez", sea.rov.global_position.distance_to(rp0) > 3.0 and sea.rov.global_position.y >= sea.floor_y(Sea.local(sea.rov.global_position)) + 0.3)
+	for i in 400:
+		sea.rov_step(0.1, Vector2(0, -1), 0.0, 0.0)
+	check("ROV kablo boyunu aşmaz", Sea.local(sea.rov.global_position).distance_to(sea.boat_lp) <= Sea.ROV_TETHER + 0.01)
+	sea.recall_rov()
+	check("ROV geri çağrıldı, tekne kamerası", not sea.rov_on and sea._boat_cam.current)
+	sea.board(false)
+	# 3D taban haritası
+	m.sea_hud.open_map()
+	await frames(2)
+	check("Deniz tabanı 3D haritası yalnız taranan alandan kurulur", m.sea_hud.map_view.visible and m.sea_hud.map_view.pivot.get_child_count() >= 1)
+	m.sea_hud.map_view.visible = false
+	# su altı görünümü
+	m.player.global_position = Sea.to_world(Vector2(0, 5), -6.0)
+	m.player.cam.current = true
+	sea.tick(0.016)
+	m.atmo._apply_time(false)
+	check("Su altı: sis ve ışık sönümü + ekran efekti", m.atmo.underwater > 3.0 and m.env.fog_density > 0.04)
+	m.sea_hud._process(0.016)
+	check("Su altı ekran efekti görünür", m.sea_hud.overlay.visible)
+	# el sonarı
+	var hs := sea.hand_sonar(Sea.to_world(Sea.WRECK + Vector2(3, 0)))
+	check("El sonarı gerçek hedefleri mesafe ve yönle verir", hs.size() > 0 and hs[0][0] < 18.0)
+	# kayıt: haritalanan alan ve bulunanlar korunur
+	GameState.save_game()
+	var rev: PackedByteArray = GameState.decode_bytes(GameState.sea["revealed"], sea.revealed.size())
+	check("Sonar haritası ve bulunan eserler kayda yazılır", rev == sea.revealed and GameState.sea["found"].size() >= 2)
+	m.set_sea(false)
+	check("Ana bölgeye dönüş (limanda)", not m.in_sea and not sea.visible and m.player.global_position.distance_to(hp) < 3.0 and not m.player.free_zone)
+	GameState.money = 5000
+
+
+func w_() -> World:
+	return m.world
 
 
 func tutorial_tests() -> void:
@@ -1467,4 +1603,48 @@ func shots4(main, dir: String) -> void:
 	m.ui.photo.exit()
 	m.player.toggle_view()
 	await snap(dir, "f4_11_ucuncu_sahis")
+	m.get_tree().quit()
+
+
+func shots5(main, dir: String) -> void:
+	m = main
+	m.npcs.set_physics_process(false)
+	m.ui.close_all()
+	m.ui.help_panel.visible = false
+	GameState.settings["tutorial"] = false
+	m.atmo.auto_time = false
+	GameState.time_of_day = 12.0
+	GameState.weather = "acik"
+	DirAccess.make_dir_recursive_absolute(dir)
+	GameState.add_money(90000)
+	GameState.xp = GameState.xp_for(10)
+	for id in ["dalis", "tekne", "rov", "liftbag"]:
+		GameState.buy_equipment(id)
+	m.sea.boat.visible = true
+	m.set_sea(true)
+	m.player.pitch = -0.1
+	await snap(dir, "f5_01_iskele")
+	var sea: Sea = m.sea
+	m.player.global_position = Sea.to_world(Sea.WRECK + Vector2(0, 8), -7.0)
+	m.player.yaw = 0.0
+	m.player.pitch = -0.25
+	await snap(dir, "f5_02_batik_gemi")
+	m.player.global_position = Sea.to_world(Sea.CITY + Vector2(0, 9), -10.5)
+	m.player.yaw = 0.0
+	m.player.pitch = -0.15
+	await snap(dir, "f5_03_batik_sehir")
+	sea.boat_lp = Vector2(-30, -10)
+	sea.boat_yaw = -PI / 2
+	sea.board(true)
+	sea.sonar_on = true
+	for i in 200:
+		sea.drive_boat(0.1, Vector2(0.15, -1))
+	await snap(dir, "f5_04_tekne_sonar")
+	m.sea_hud.open_map()
+	await snap(dir, "f5_05_deniz_haritasi")
+	m.sea_hud.map_view.visible = false
+	sea.launch_rov()
+	for i in 25:
+		sea.rov_step(0.1, Vector2(0, -1), -1.0, 0.0)
+	await snap(dir, "f5_06_rov")
 	m.get_tree().quit()

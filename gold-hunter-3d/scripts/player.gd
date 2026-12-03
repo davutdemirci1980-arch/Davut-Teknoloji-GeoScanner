@@ -18,6 +18,9 @@ var pickaxe: Node3D
 var gradiometer: Node3D
 var hero: Hero
 var third_person := false
+var swimming := false
+var swim_v := 0.0          # -1 dal, +1 yüksel
+var free_zone := false     # deniz bölgesi: ana arazi sınırları uygulanmaz
 var yaw := 0.0
 var pitch := -0.35
 var joy := Vector2.ZERO
@@ -269,7 +272,7 @@ func toggle_view() -> void:
 
 
 func save_position() -> Dictionary:
-	return {"valid": not underground, "pos": global_position, "yaw": yaw}
+	return {"valid": not underground and not free_zone, "pos": global_position, "yaw": yaw}
 
 
 ## Belirtilen noktalar boyunca otomatik yürüme (gradyometre taraması)
@@ -304,7 +307,12 @@ func _physics_process(delta: float) -> void:
 	velocity.z = dir.z * spd
 	if not path.is_empty():
 		_path_step(delta)
-	if not is_on_floor():
+	if swimming:
+		velocity.x *= 0.55
+		velocity.z *= 0.55
+		var up := swim_v + (1.0 if jump_req else 0.0) - (1.0 if Input.is_key_pressed(KEY_C) else 0.0)
+		velocity.y = lerpf(velocity.y, clampf(up, -1.0, 1.0) * 2.2 + 0.08, minf(1.0, delta * 3.0))
+	elif not is_on_floor():
 		velocity.y -= GRAVITY * delta
 	elif jump_req:
 		velocity.y = 6.0
@@ -319,7 +327,10 @@ func _physics_process(delta: float) -> void:
 	var moved := Vector2(global_position.x - before.x, global_position.z - before.z).length()
 	if moved < 1.0:
 		walked += moved
-	if not underground:
+	if swimming and global_position.y > -1.45:
+		global_position.y = -1.45       # yüzeyde yüzerken baş suyun üstünde
+		velocity.y = minf(velocity.y, 0.0)
+	if not underground and not free_zone:
 		global_position.x = clampf(global_position.x, -60, 60)
 		global_position.z = clampf(global_position.z, -60, 60)
 	if torch_light.visible:

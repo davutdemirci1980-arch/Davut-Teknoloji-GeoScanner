@@ -57,6 +57,7 @@ var minerals: Array = []
 var voids: Array = []        # [{aabb: AABB, name, room}]
 var chunk_meshes: Array = []
 var water_mesh: MeshInstance3D
+var sea = null              # Sea (deniz bölgesi)
 var last_removed := 0.0       # son kazı darbesinde çıkan hacim (m³)
 var terrain_mat: StandardMaterial3D
 var foliage_mat: ShaderMaterial
@@ -104,6 +105,7 @@ func generate() -> void:
 	_build_biomes()
 	_build_map_image()
 	rebuild_water()
+	_build_harbor()
 	if GameState.chamber_open and chamber_target != null:
 		build_entrance()
 
@@ -1128,6 +1130,12 @@ func _find_lake() -> void:
 	lake_y = hc + 0.55
 
 
+## Liman tabelası: göl kıyısında, deniz bölgesine geçiş
+func harbor_pos() -> Vector3:
+	var p := lake_center + Vector2(lake_r + 2.5, 0.0)
+	return Vector3(p.x, base_height_at(p.x, p.y), p.y)
+
+
 func in_lake(x: float, z: float) -> bool:
 	return Vector2(x, z).distance_to(lake_center) < lake_r - 0.5
 
@@ -1317,3 +1325,11 @@ func entrance_pos() -> Vector3:
 	if entrance_node == null:
 		return Vector3.INF
 	return entrance_node.global_position
+
+
+func _build_harbor() -> void:
+	var h := harbor_pos()
+	var wood := mat(Color(0.42, 0.3, 0.18), 0.85)
+	add_box(self, h + Vector3(0, 1.0, 0), Vector3(0.18, 2.0, 0.18), wood, true)
+	add_box(self, h + Vector3(0, 2.0, 0), Vector3(1.6, 0.7, 0.1), mat(Color(0.1, 0.3, 0.6), 0.6), false)
+	add_box(self, h + Vector3(0, 2.0, 0.06), Vector3(1.2, 0.12, 0.02), mat(Color(0.95, 0.95, 0.9), 0.6), false)

@@ -26,6 +26,8 @@ var night_snd: AudioStreamPlayer
 var in_cave := false
 var weather_timer := 0.0
 var cur_fog := 0.01
+var underwater := -1.0      # kamera su altındaysa derinlik (m), değilse -1
+var turbidity := 0.0
 var cur_wind := 1.0
 var cur_rain := 0.0
 var base_scale := 1.0
@@ -196,6 +198,14 @@ func _apply_time(_force: bool) -> void:
 	env.ambient_light_energy = 0.12 + day * 0.65
 	env.fog_density = cur_fog
 	env.fog_light_color = Color(0.06, 0.07, 0.12).lerp(Color(0.62, 0.68, 0.72).lerp(Color(0.85, 0.6, 0.45), golden * 0.5), day)
+	if underwater >= 0.0:
+		# su altı: ışık derinlikle üstel söner (kırmızı önce kaybolur), yoğun mavi-yeşil sis, bulanıklık artırır
+		var k := exp(-underwater / 14.0)
+		sun.light_energy *= exp(-underwater / 9.0)
+		sun.light_color = Color(0.55, 0.85, 1.0)
+		env.ambient_light_energy = (0.1 + day * 0.5) * (0.3 + 0.7 * k)
+		env.fog_density = 0.045 + underwater * 0.003 + turbidity * 0.09
+		env.fog_light_color = Color(0.02, 0.12, 0.16).lerp(Color(0.1, 0.42, 0.5), k * day)
 
 
 func set_cave(v: bool) -> void:

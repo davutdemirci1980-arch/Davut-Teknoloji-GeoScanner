@@ -38,6 +38,10 @@ const EQUIPMENT := {
 	"drone": {"name": "Keşif Drone'u", "desc": "Havadan keşif: haritanın gizli bölümlerini açar (60 sn uçuş).", "price": 2500, "level": 6},
 	"breaker": {"name": "Hidrolik Kırıcı", "desc": "Ana kayayı kazmadan ~2.5 kat hızlı kırar; yumuşak toprakta verimsiz. Alet düğmesiyle seçilir.", "price": 2200, "level": 4},
 	"excavator": {"name": "Mini Ekskavatör", "desc": "Geniş ve hızlı kazı (1.8× çap), az enerji. Kayayı kıramaz. Alet düğmesiyle seçilir.", "price": 6000, "level": 7},
+	"dalis": {"name": "Dalış Takımı", "desc": "Tüp, regülatör, palet: 30 m'ye dalış, 3 dk oksijen (Dalış Paketi yükseltmesiyle artar).", "price": 1500, "level": 2},
+	"tekne": {"name": "Keşif Teknesi", "desc": "Deniz bölgesinde sürülebilir tekne + multibeam sonar ile taban haritası.", "price": 2800, "level": 3},
+	"liftbag": {"name": "Kaldırma Balonu", "desc": "Ağır bir eseri deniz tabanından yüzeye çıkarır (tek kullanımlık).", "price": 120, "level": 2, "consumable": true},
+	"rov": {"name": "Su Altı Robotu (ROV)", "desc": "Tekneden kumanda edilen kameralı, ışıklı robot; 40 m kablo, balon bağlayabilir.", "price": 4000, "level": 6},
 	"laptop": {"name": "Taşınabilir Analiz Bilgisayarı", "desc": "Analiz ekranında 4D: derinlik katmanlarını zaman içinde oynatır.", "price": 1500, "level": 3},
 }
 const HQ_PRICES := [2500, 6000, 15000]   # merkez binası seviye 1..3
@@ -83,6 +87,7 @@ const ENERGY_DRINK := {"price": 60, "energy": 50.0}
 const UPGRADES := {
 	"shovel": {"name": "Kazı Küreği", "desc": "Daha hızlı ve daha derin kazı", "prices": [300, 1000, 2500]},
 	"scanner": {"name": "Gradyometre Modülü", "desc": "11×11 / 13×13 tarama, daha az parazit", "prices": [350, 1100, 2800]},
+	"dalis": {"name": "Dalış Paketi", "desc": "Daha büyük tüp: oksijen 3 → 5 → 7 → 10 dk.", "prices": [800, 1800, 3500]},
 	"drone": {"name": "Drone Paketi", "desc": "Sv1 termal kamera · Sv2 multispektral · Sv3 uzun batarya. Her seviye batarya ve hız artırır.", "prices": [900, 2200, 4500]},
 }
 
@@ -108,7 +113,7 @@ const SPECIAL_QUESTS := {
 
 var money := 0
 var inventory: Array = []
-var upgrades := {"shovel": 0, "scanner": 0, "drone": 0}
+var upgrades := {"shovel": 0, "scanner": 0, "drone": 0, "dalis": 0}
 var found_ids: Array = []
 var opened_chests: Array = []
 var chamber_open := false
@@ -172,6 +177,8 @@ var adv_used: Array = []
 var drone_pois: Array = []      # [[x, z, tür]] drone ile işaretlenen ilgi noktaları
 var tutorial_step := -1
 var assist_mul := 1.0           # uyarlanır yardım dedektör çarpanı (kaydedilmez)
+var sea := {}                   # deniz bölgesi: found, revealed, boat
+var liftbags := 0
 var company := {}               # Company modülü durumu
 var rubble_hits := 0
 
@@ -560,6 +567,8 @@ func buy_equipment(id: String) -> String:
 	money -= int(e["price"])
 	if id == "battery":
 		battery = 100.0
+	elif id == "liftbag":
+		liftbags += 1
 	else:
 		equipment.append(id)
 	money_changed.emit()
@@ -708,6 +717,8 @@ func save_game() -> void:
 	if world != null and is_instance_valid(world):
 		var raw: PackedByteArray = world.heights.to_byte_array().compress(FileAccess.COMPRESSION_DEFLATE)
 		heights_b64 = Marshalls.raw_to_base64(raw)
+	if world != null and is_instance_valid(world) and world.sea != null:
+		sea["revealed"] = encode_bytes(world.sea.revealed)
 	if player != null and is_instance_valid(player) and player.has_method("save_position"):
 		var sp: Dictionary = player.save_position()
 		if sp.get("valid", false):
@@ -730,7 +741,7 @@ func save_game() -> void:
 		"set_rewards": set_rewards, "explored": Marshalls.raw_to_base64(explored.compress(FileAccess.COMPRESSION_DEFLATE)) if explored.size() > 0 else "",
 		"story_step": story_step, "hint_targets": hint_targets, "legend_map": legend_map, "rival_taken": rival_taken,
 		"beat_rivals": beat_rivals, "camp": camp, "atv_pos": atv_pos, "side_quest": side_quest, "earned_total": earned_total,
-		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used, "drone_pois": drone_pois, "company": company, "tutorial_step": tutorial_step,
+		"rubble_cleared": rubble_cleared, "rubble_hits": rubble_hits, "region_rewards": region_rewards, "saved_scans": saved_scans, "adventure": adventure, "adv_chain": adv_chain, "adv_used": adv_used, "drone_pois": drone_pois, "company": company, "sea": sea, "liftbags": liftbags, "tutorial_step": tutorial_step,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -834,10 +845,26 @@ func load_game() -> void:
 	adv_used = d.get("adv_used", [])
 	drone_pois = d.get("drone_pois", [])
 	company = d.get("company", {})
+	sea = d.get("sea", {})
+	liftbags = int(d.get("liftbags", 0))
 	tutorial_step = int(d.get("tutorial_step", -1))
 	if int(d.get("version", 1)) < 3:
 		earned_total = money
 	loaded = true
+
+
+func encode_bytes(b: PackedByteArray) -> String:
+	return Marshalls.raw_to_base64(b.compress(FileAccess.COMPRESSION_DEFLATE))
+
+
+func decode_bytes(s: String, expected: int) -> PackedByteArray:
+	if s != "":
+		var dec := Marshalls.base64_to_raw(s).decompress(expected, FileAccess.COMPRESSION_DEFLATE)
+		if dec.size() == expected:
+			return dec
+	var z := PackedByteArray()
+	z.resize(expected)
+	return z
 
 
 func decode_heights(expected: int) -> PackedFloat32Array:
@@ -854,7 +881,7 @@ func decode_heights(expected: int) -> PackedFloat32Array:
 func reset_game() -> void:
 	money = 0
 	inventory = []
-	upgrades = {"shovel": 0, "scanner": 0, "drone": 0}
+	upgrades = {"shovel": 0, "scanner": 0, "drone": 0, "dalis": 0}
 	found_ids = []
 	opened_chests = []
 	chamber_open = false
@@ -911,6 +938,8 @@ func reset_game() -> void:
 	adv_used = []
 	drone_pois = []
 	company = {}
+	sea = {}
+	liftbags = 0
 	tutorial_step = 0
 	assist_mul = 1.0
 	loaded = false
