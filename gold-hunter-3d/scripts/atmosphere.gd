@@ -10,6 +10,9 @@ const WEATHERS := {
 	"sis": {"name": "Sisli", "fog": 0.05, "wind": 0.4, "rain": 0.0},
 	"yagmur": {"name": "Yağmurlu", "fog": 0.022, "wind": 1.6, "rain": 1.0},
 	"firtina": {"name": "Fırtına", "fog": 0.03, "wind": 2.6, "rain": 1.0, "storm": true},
+	"kar": {"name": "Karlı", "fog": 0.02, "wind": 0.9, "rain": 0.0, "snow": 1.0},
+	"tipi": {"name": "Tipi", "fog": 0.065, "wind": 2.9, "rain": 0.0, "snow": 1.0},
+	"kum": {"name": "Kum Fırtınası", "fog": 0.075, "wind": 3.0, "rain": 0.0, "sand": 1.0},
 }
 const QUALITY_NAMES := ["Düşük", "Orta", "Yüksek", "Ultra"]
 
@@ -26,6 +29,8 @@ var night_snd: AudioStreamPlayer
 var in_cave := false
 var weather_timer := 0.0
 var cur_fog := 0.01
+var weather_picker := Callable()   # yaşayan dünya mevsime göre seçer
+var fog_tint := Color(0, 0, 0, 0)    # kum/tipi sis rengi (a = karışım)
 var underwater := -1.0      # kamera su altındaysa derinlik (m), değilse -1
 var turbidity := 0.0
 var cur_wind := 1.0
@@ -142,8 +147,11 @@ func _process(delta: float) -> void:
 	weather_timer -= delta
 	if weather_timer <= 0.0:
 		weather_timer = randf_range(180, 360)
-		var keys := WEATHERS.keys()
-		set_weather(keys[randi() % keys.size()])
+		if weather_picker.is_valid():
+			set_weather(weather_picker.call())
+		else:
+			var keys := ["acik", "ruzgar", "sis", "yagmur", "firtina"]
+			set_weather(keys[randi() % keys.size()])
 	var wd: Dictionary = WEATHERS[GameState.weather]
 	var k := clampf(delta * 0.3, 0.0, 1.0)
 	cur_fog = lerpf(cur_fog, wd["fog"], k)
@@ -198,6 +206,8 @@ func _apply_time(_force: bool) -> void:
 	env.ambient_light_energy = 0.12 + day * 0.65
 	env.fog_density = cur_fog
 	env.fog_light_color = Color(0.06, 0.07, 0.12).lerp(Color(0.62, 0.68, 0.72).lerp(Color(0.85, 0.6, 0.45), golden * 0.5), day)
+	if fog_tint.a > 0.0:
+		env.fog_light_color = env.fog_light_color.lerp(Color(fog_tint.r, fog_tint.g, fog_tint.b) * (0.25 + 0.75 * day), fog_tint.a)
 	if underwater >= 0.0:
 		# su altı: ışık derinlikle üstel söner (kırmızı önce kaybolur), yoğun mavi-yeşil sis, bulanıklık artırır
 		var k := exp(-underwater / 14.0)

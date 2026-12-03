@@ -74,6 +74,10 @@ var map_image: Image
 var lake_center := Vector2(1000, 1000)
 var lake_r := 0.0
 var lake_y := 0.0
+var season_snow := 0.0          # yaşayan dünya: kış örtüsü (0..1)
+var season_autumn := 0.0        # sonbahar kızıllığı (0..1)
+var season_dry := 0.0           # yaz kuruluğu (0..1)
+var cave_end_wall: MeshInstance3D
 
 
 func generate() -> void:
@@ -293,6 +297,7 @@ func _make_materials() -> void:
 shader_type spatial;
 uniform float wind = 1.0;
 uniform float base_y = -1.6;
+uniform vec4 season_col = vec4(0.0);
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float h = max(VERTEX.y - base_y, 0.0);
@@ -302,7 +307,7 @@ void vertex() {
 	VERTEX.z += s * 0.6;
 }
 void fragment() {
-	ALBEDO = COLOR.rgb;
+	ALBEDO = mix(COLOR.rgb, season_col.rgb, season_col.a * (0.6 + 0.4 * COLOR.g));
 	ROUGHNESS = 0.85;
 }
 """
@@ -390,7 +395,13 @@ func _vertex_color(ix: int, iz: int, n: Vector3) -> Color:
 		grass = grass.lerp(sand, clampf((DESERT_R - dd) / 6.0, 0.0, 1.0))
 	if Vector2(x, z).distance_to(lake_center) < lake_r + 2.0:
 		grass = grass.lerp(Color(0.32, 0.3, 0.22), 0.6)
+	if season_autumn > 0.0:
+		grass = grass.lerp(Color(0.52, 0.36, 0.14).lerp(Color(0.45, 0.24, 0.10), v), season_autumn * 0.6)
+	if season_dry > 0.0:
+		grass = grass.lerp(Color(0.48, 0.44, 0.22), season_dry * 0.45)
 	var dug := base_heights[_idx(ix, iz)] - heights[_idx(ix, iz)]
+	if season_snow > 0.0 and dug <= 0.02 and dd >= DESERT_R - 4.0:
+		grass = grass.lerp(Color(0.92, 0.94, 0.97), season_snow * clampf(n.y * 1.6 - 0.6, 0.0, 1.0) * (0.75 + 0.25 * v))
 	if dug > 0.02:
 		var dirt: Color = LAYERS[layer_index_at(x, z, dug)]["color"]
 		if dug > water_table(x, z) - 0.25:
@@ -399,6 +410,22 @@ func _vertex_color(ix: int, iz: int, n: Vector3) -> Color:
 	elif dug < -0.03:
 		grass = grass.lerp(LAYERS[0]["color"].lightened(0.08), clampf(-dug * 5.0, 0.0, 0.9))   # kazı yığını
 	return grass
+
+
+## Tüm arazi parçalarını yeniden boyar (mevsim değişimi, deprem)
+func rebuild_all_chunks() -> void:
+	for cz in NC:
+		for cx in NC:
+			_rebuild_chunk(cx, cz)
+	height_shape.map_data = heights
+
+
+## Dışarıdan arazi değişikliği (heyelan): kirli parçaları yeniler
+func apply_height_edit(dirty: Dictionary) -> void:
+	for k in dirty.keys():
+		_rebuild_chunk(k.x, k.y)
+	height_shape.map_data = heights
+	rebuild_water()
 
 
 func _normal(ix: int, iz: int) -> Vector3:
@@ -1005,7 +1032,7 @@ func _build_cave() -> void:
 			st.material_override = rock
 			st.position = Vector3(x, hy - cm.height * 0.5, rng.randf_range(-1.0, 1.0))
 			root.add_child(st)
-	add_box(root, Vector3(-9.5, 1.6, 0), Vector3(1.2, 3.6, 5.8), rock)
+	cave_end_wall = add_box(root, Vector3(-9.5, 1.6, 0), Vector3(1.2, 3.6, 5.8), rock)
 	add_box(root, Vector3(0.3, 3.8, 0), Vector3(1.6, 1.6, 6.4), rock)
 	add_occluder(root, Vector3(-4.5, 3.6, 0), Vector3(9.0, 0.5, 5.0))
 	var cr := StandardMaterial3D.new()

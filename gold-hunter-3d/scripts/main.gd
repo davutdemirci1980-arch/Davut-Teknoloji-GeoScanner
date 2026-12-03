@@ -44,6 +44,7 @@ var tutor: Tutorial
 var sea: Sea
 var sea_hud: SeaHud
 var in_sea := false
+var living: LivingWorld
 var _quest_t := 0.0
 var _mud_warned := false
 var reverb: AudioEffectReverb
@@ -108,6 +109,10 @@ func _ready() -> void:
 	sea.build()
 	sea.visible = false
 	world.sea = sea
+	living = LivingWorld.new()
+	living.name = "LivingWorld"
+	add_child(living)
+	living.setup(self)
 	sea_hud = SeaHud.new()
 	sea_hud.main = self
 	sea_hud.sea = sea

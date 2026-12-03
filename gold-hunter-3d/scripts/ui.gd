@@ -680,7 +680,7 @@ func update_detector(s: float, t, on: bool, hole: float, underground: bool) -> v
 		scan_row2.visible = not main.in_sea
 		det_panel.visible = not main.in_sea
 	energy_bar.value = GameState.energy
-	clock_lbl.text = "%s  %s" % [main.atmo.time_text(), main.atmo.weather_name()] if not underground else "Yeraltı"
+	clock_lbl.text = ("%s  %s · %s" % [main.atmo.time_text(), main.atmo.weather_name(), main.living.season_name()] if main.living else "%s  %s" % [main.atmo.time_text(), main.atmo.weather_name()]) if not underground else "Yeraltı"
 	if underground:
 		vdi_lbl.text = "Yeraltındasın"
 		info_lbl.text = "Meşalelerin ışığını takip et."

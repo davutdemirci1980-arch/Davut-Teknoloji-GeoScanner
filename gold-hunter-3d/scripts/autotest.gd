@@ -219,6 +219,7 @@ func run(main) -> void:
 	await audio_tests()
 	tutorial_tests()
 	await sea_tests()
+	await living_tests()
 
 	# 7) Yeraltı odası, bulmaca, gizli oda
 	var ch: Dictionary = w.chamber_target
@@ -509,6 +510,81 @@ func sea_tests() -> void:
 	m.set_sea(false)
 	check("Ana bölgeye dönüş (limanda)", not m.in_sea and not sea.visible and m.player.global_position.distance_to(hp) < 3.0 and not m.player.free_zone)
 	GameState.money = 5000
+
+
+func living_tests() -> void:
+	var lw: LivingWorld = m.living
+	var w := w_()
+	# mevsimler
+	lw.set_day(0)
+	check("Yaşayan dünya: ilkbahar başlangıcı", lw.season_name() == "İlkbahar" and w.season_snow == 0.0)
+	lw.set_day(9)
+	await frames(1)
+	var snowy := 0
+	for i in 40:
+		var c: Color = w._vertex_color(10 + i, 20, Vector3.UP)
+		if c.r > 0.7 and c.g > 0.7 and c.b > 0.7:
+			snowy += 1
+	check("Kış: düz araziyi kar örter, ağaçlar karlı ton alır", lw.season_name() == "Kış" and snowy > 20 and (w.foliage_mat.get_shader_parameter("season_col") as Color).a > 0.3, "%d/40 karlı" % snowy)
+	var ok_w := true
+	for i in 60:
+		if lw.pick_weather() in ["yagmur", "kum"]:
+			ok_w = false
+	check("Kışın hava seçimi: kar/tipi var, yağmur ve kum yok", ok_w and Atmosphere.WEATHERS.has("tipi"))
+	m.atmo.set_weather("tipi")
+	await frames(3)
+	check("Tipi: kar parçacıkları ve beyaz sis", lw.snow.emitting and m.atmo.fog_tint.a > 0.5 and not lw.sand.emitting)
+	lw.set_day(3)
+	m.atmo.set_weather("kum")
+	await frames(3)
+	check("Yaz kum fırtınası: kum parçacıkları ve kahverengi sis", lw.sand.emitting and not lw.snow.emitting and m.atmo.fog_tint.r > m.atmo.fog_tint.b)
+	lw.set_day(6)
+	check("Sonbahar: arazi kızıllaşır", w.season_autumn == 1.0 and w.season_snow == 0.0)
+	# yağmur birikintileri
+	m.atmo.set_weather("yagmur")
+	m.atmo.cur_rain = 1.0
+	lw.wetness = 0.0
+	for i in 30:
+		lw._process(2.0)
+	check("Yağmur suyu çukurlarda birikir", lw.puddle_spots.size() > 5 and lw.puddle_count() > 0 and lw.puddles.visible, "%d nokta, ıslaklık %.2f" % [lw.puddle_spots.size(), lw.wetness])
+	m.atmo.set_weather("acik")
+	m.atmo.cur_rain = 0.0
+	for i in 200:
+		lw._process(2.0)
+	check("Güneşte birikintiler kurur", lw.wetness < 0.05 and lw.puddle_count() == 0)
+	# deprem: heyelan, yarık, mağara bağlantısı
+	var before := w.heights.duplicate()
+	var sum0 := 0.0
+	for h in before:
+		sum0 += h
+	var nt := w.targets.size()
+	var res: Dictionary = lw.quake(Vector2(-20, 20), 4.0)
+	var changed := 0
+	var sum1 := 0.0
+	for i in w.heights.size():
+		sum1 += w.heights[i]
+		if absf(w.heights[i] - before[i]) > 0.01:
+			changed += 1
+	check("Deprem heyelanı araziyi değiştirir (hacim korunur)", res["slide"] > 0.5 and changed > 20 and absf(sum1 - sum0) < 0.05, "%.1f m³, %d hücre, Δ%.3f" % [res["slide"], changed, sum1 - sum0])
+	check("Deprem yeni yarık bölgesi açar (yeni hedef)", not res["fissure"].is_empty() and w.targets.size() > nt and w.has_node("Fissure%d" % int(res["fissure"]["id"])))
+	check("Deprem mağara bağlantısını değiştirir (dip duvar çöker, galeri açılır)", res["cave_opened"] and GameState.living["cave_open"] and w.cave_end_wall == null and lw.cave_ext != null)
+	var vault_ok := false
+	for t in w.targets:
+		if int(t["id"]) == LivingWorld.CAVE_VAULT_ID:
+			vault_ok = true
+	check("Yeni galeride kristal sandık hedefi", vault_ok)
+	check("Kamera sarsıntısı başlar", lw.shake > 0.0)
+	# kalıcılık
+	GameState.save_game()
+	var txt := FileAccess.get_file_as_string(GameState.SAVE_PATH)
+	var d: Dictionary = JSON.parse_string(txt)
+	var hs: PackedFloat32Array = GameState.decode_heights(w.heights.size())
+	check("Dünya değişiklikleri kayda yazılır (olaylar, yarıklar, mağara, arazi)", d["living"]["events"].size() >= 1 and d["living"]["fissures"].size() >= 1 and d["living"]["cave_open"] and hs == w.heights)
+	lw.set_day(0)
+	m.atmo.set_weather("acik")
+	lw.shake = 0.0
+	m.player.cam.h_offset = 0.0
+	m.player.cam.v_offset = 0.0
 
 
 func w_() -> World:
@@ -938,7 +1014,7 @@ func phase3() -> void:
 	var eser_n := 0
 	var has_legend := false
 	for t in w.targets:
-		if t["type"] == "eser": eser_n += 1
+		if t["type"] == "eser" and int(t["id"]) < LivingWorld.FISSURE_BASE: eser_n += 1
 		if t["type"] == "efsane": has_legend = true
 	check("F3 Antik eserler + efsanevi hedef", eser_n == 24 and has_legend)
 	# Her yeni oyunda farklı hazine konumları
@@ -1647,4 +1723,36 @@ func shots5(main, dir: String) -> void:
 	for i in 25:
 		sea.rov_step(0.1, Vector2(0, -1), -1.0, 0.0)
 	await snap(dir, "f5_06_rov")
+	sea.recall_rov()
+	sea.board(false)
+	m.set_sea(false)
+	var lw: LivingWorld = m.living
+	lw.set_day(9)
+	m.atmo.set_weather("kar")
+	m.atmo.cur_fog = 0.02
+	place(-10, 12)
+	m.player.yaw = 0.6
+	m.player.pitch = -0.2
+	for i in 30:
+		await frames(1)
+	await snap(dir, "f5_07_kis")
+	lw.set_day(3)
+	m.atmo.set_weather("kum")
+	place(36, -34)
+	for i in 40:
+		await frames(1)
+	await snap(dir, "f5_08_kum_firtinasi")
+	lw.set_day(6)
+	m.atmo.set_weather("acik")
+	m.atmo.cur_fog = 0.008
+	m.atmo.fog_tint.a = 0.0
+	var r: Dictionary = lw.quake(Vector2(-20, 20), 4.5)
+	var f: Dictionary = r["fissure"]
+	place(f["x"] + 4.0, f["z"] + 4.0)
+	m.player.yaw = PI * 0.25
+	m.player.pitch = -0.45
+	lw.shake = 0.0
+	for i in 20:
+		await frames(1)
+	await snap(dir, "f5_09_deprem_yarik")
 	m.get_tree().quit()
