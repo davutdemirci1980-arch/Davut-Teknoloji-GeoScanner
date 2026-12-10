@@ -1,0 +1,95 @@
+from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageChops
+S=2; W,H=1220*S,2712*S
+MB="/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"; MR="/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"; SB="/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+F=lambda s,b=False,p=None: ImageFont.truetype(p or (MB if b else MR),int(s*S))
+P=lambda *v:[int(a*S) for a in v]
+WH=(225,230,225);G=(70,230,90);Y=(255,220,40);R=(240,50,50);C=(60,210,230);M=(255,90,200)
+ov=Image.new("RGBA",(W,H),(0,0,0,0)); o=ImageDraw.Draw(ov)
+def t(x,y,s,c=WH,sz=21,b=False,**k): o.text(P(x,y),s,font=F(sz,b),fill=c+(255,),**k)
+def segs(x,y,parts,sz=21,b=False):
+    f=F(sz,b)
+    for s,c in parts:
+        o.text(P(x,y),s,font=f,fill=c+(255,)); x+=f.getlength(s)/S
+def box(x0,y0,x1,y1,c,title=None):
+    o.rounded_rectangle(P(x0,y0,x1,y1),12*S,outline=c+(255,),width=3*S)
+    if title:
+        f=F(21,True); w=f.getlength(title)/S
+        o.rectangle(P(x0+20,y0-14,x0+34+w,y0+14),fill=(0,0,0,255)); t(x0+27,y0-14,title,c,b=True)
+y=70; L=30
+for parts in [[("Welcome to Termux",WH)],[("Docs:       https://doc.termux.com",WH)],[("Community:  https://community.termux.com",WH)],
+  [("~ $ ",G),("pkg update && pkg upgrade -y",WH)],[(" ✓ ",G),("Paket listesi güncelleniyor...  ",WH),("Tamam",G)],
+  [(" ✓ ",G),("Yükseltme yapılıyor...          ",WH),("Tamam",G)],
+  [("~ $ ",G),("pkg install git python nmap curl jq -y",WH)],[(" ✓ ",G),("Gerekli araçlar kuruluyor...    ",WH),("Tamam",G)],
+  [("~ $ ",G),("git clone https://github.com/davut-tek/geoscanner",WH)],[("Cloning into 'geoscanner'...",WH)],
+  [("remote: Receiving objects: 100% (####/####), done.",WH)],[("~ $ ",G),("cd geoscanner",WH)],
+  [("~/geoscanner ",C),("$ python3 davut_scan.py --mode deep",WH)]]:
+    segs(30,y,parts); y+=L
+# banner
+y+=20; by=y; box(25,by,1195,by+300,R)
+o.text(P(165,by+150),"☠",font=F(230,False,SB),anchor="mm",fill=R+(255,))
+tf=F(92,True,SB)
+o.text(P(300,by+20),"DAVUT",font=tf,fill=(0,0,0,0),stroke_width=3*S,stroke_fill=R+(255,))
+o.text(P(300,by+112),"TEKNOLOJİ",font=F(62,True,SB),fill=(0,0,0,0),stroke_width=2*S,stroke_fill=R+(255,))
+t(960,by+60,"v5.0",R,46,True)
+yy=by+190
+for a,b,c in [("▷ ","GeoScanner Sızma ve Analiz Modülü",WH),("▷ Hedef: ","https://geo.*********.com",WH),("▷ Durum: ","İLERLİYOR...",Y)]:
+    segs(310,yy,[(a,WH),(b,c)],22,c==Y); yy+=34
+# logs
+y=by+330
+logs=["Hedef sistem analiz ediliyor (DNS/WHOIS)","IP aralığı tespit edildi: ***.***.***.***","Açık portlar taranıyor (nmap)",None,
+"Uydu bağlantısı kuruluyor (SAT-7)","Güvenlik katmanı analiz ediliyor (WAF)","Bypass modülü devreye alınıyor","Oturum belirteci (token) elde ediliyor",
+"CSRF koruması atlanıyor","Yönetici oturumu oluşturuluyor","Admin paneline erişim deneniyor","Veritabanı bağlantısı test ediliyor","Konum tabloları okunuyor"]
+s=12
+for l in logs:
+    if l is None:
+        for p,sv in [("80/tcp","http"),("443/tcp","https"),("8080/tcp","panel")]:
+            segs(50,y,[(f"{p:<10}",WH),("open    ",Y),(sv,WH)]); y+=L
+        continue
+    s+=3; segs(30,y,[(f"[21:47:{s:02d}] ",C),(f"{l}...",WH)]); segs(1050,y,[("✓ Tamam",G)]); y+=L
+segs(30,y,[("[21:48:00] ",G),("✓ PANEL ERİŞİMİ SAĞLANDI (Yönetici Yetkisi)",G)],23,True); y+=60
+# two boxes
+box(25,y,600,y+260,C,"[ SİSTEM ANALİZİ ]"); box(620,y,1195,y+260,C,"[ MODÜLLER ]")
+yy=y+30
+for k,v,c in [("Host","geo.*******.com",WH),("IP","***.***.***.***",WH),("Panel","/admin/geo/",Y),("WAF","Bypassed",Y),("Auth","JWT (Geçerli)",Y),("Durum","Aktif ✓",Y)]:
+    segs(45,yy,[(f"{k:<7}: ",WH),(v,c)]); yy+=36
+yy=y+30
+for m in ["Web Exploit (CVE-****)","Token Hijack","Session Fixation","Privilege Escalation","Database Read","Panel Kontrolü"]:
+    segs(640,yy,[("[✓] ",G),(m,WH)]); yy+=36
+y+=300
+# table
+box(25,y,1195,y+290,C,"[ KONUM VERİTABANI (Kısmi Görünüm) ]")
+cols=[45,100,370,640,880,1070]; hd=["#","Kullanıcı","Cihaz ID","Tür","Bitiş","Durum"]
+for x,h in zip(cols,hd): t(x,y+30,h,Y,21,True)
+o.line(P(40,y+65,1180,y+65),fill=C+(255,),width=2*S)
+rows=[("1","Pro","-","Aktif",G),("2","Uzman","2027-12-31","Aktif",G),("3","Deneme","2026-11-30","Pasif",R),("4","Yönetici","-","Aktif",G),("5","Pro","2028-01-01","Aktif",G)]
+yy=y+78
+for n,tp,d,st,c in rows:
+    t(cols[0],yy,n); t(cols[1],yy,"*********"); t(cols[2],yy,"**********"); t(cols[3],yy,tp); t(cols[4],yy,d); t(cols[5],yy,st,c); yy+=32
+t(60,yy+8,"... (toplam kayıt: 1.874) ...")
+y+=330
+# final box
+box(25,y,1195,y+270,R)
+lx,ly=110,y+130
+o.rounded_rectangle(P(lx-40,ly-75,lx+40,ly),40*S,outline=R+(255,),width=12*S)
+o.rounded_rectangle(P(lx-60,ly-15,lx+60,ly+75),12*S,fill=R+(255,)); o.ellipse(P(lx-12,ly+15,lx+12,ly+39),fill=(0,0,0,255)); o.rectangle(P(lx-5,ly+30,lx+5,ly+58),fill=(0,0,0,255))
+t(200,y+25,"SON ADIM: SİSTEM KONTROLÜNÜ ELE GEÇİR",R,30,True)
+for i,l in enumerate(["GeoScanner servisi devralınarak;","• Konum verisi çözme   • Uydu senkronu","• Paneli kalıcı yönetim altına alma işlemi","  gerçekleştirilecektir."]):
+    t(200,y+80+i*32,l)
+t(200,y+215,"İLERLEME: %92",G,26,True)
+o.rectangle(P(450,y+215,1160,y+245),outline=WH+(255,),width=2*S)
+for i in range(34):
+    o.rectangle(P(456+i*20.5,y+220,470+i*20.5,y+240),fill=(G if i<31 else (90,90,90))+(255,))
+y+=310
+segs(30,y,[("[?] Son adımı başlatmak istiyor musunuz? (Y/N): ",Y)],24,True)
+o.rectangle(P(780,y,796,y+30),fill=WH+(255,))
+# footer branding
+o.text(P(610,y+190),"DAVUT TEKNOLOJİ",font=F(70,True,SB),anchor="mm",fill=G+(255,))
+o.text(P(610,y+260),"// ACCESS GRANTED //",font=F(26,True),anchor="mm",fill=C+(255,))
+print("end y",y+300)
+img=Image.new("RGBA",(W,H),(0,0,0,255))
+for b in (14,5): img=Image.alpha_composite(img,ov.filter(ImageFilter.GaussianBlur(b*S)))
+img=Image.alpha_composite(img,ov)
+sl=Image.new("RGBA",(W,H),(0,0,0,0)); d=ImageDraw.Draw(sl)
+for yy in range(0,H,3*S): d.line([0,yy,W,yy],fill=(0,0,0,35),width=S)
+img=Image.alpha_composite(img,sl).convert("RGB")
+img.resize((1220,2712),Image.LANCZOS).save("poco_x6_pro_termux_wallpaper.png",optimize=True)
