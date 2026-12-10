@@ -28,8 +28,8 @@ for parts in [[("Welcome to Termux",WH)],[("Docs:       https://doc.termux.com",
 y+=20; by=y; box(25,by,1195,by+300,R)
 o.text(P(165,by+150),"☠",font=F(230,False,SB),anchor="mm",fill=R+(255,))
 tf=F(92,True,SB)
-o.text(P(300,by+20),"DAVUT",font=tf,fill=(0,0,0,0),stroke_width=3*S,stroke_fill=R+(255,))
-o.text(P(300,by+112),"TEKNOLOJİ",font=F(62,True,SB),fill=(0,0,0,0),stroke_width=2*S,stroke_fill=R+(255,))
+o.text(P(300,by+20),"DAVUT",font=tf,fill=(0,0,0,0),stroke_width=3*S,stroke_fill=G+(255,))
+o.text(P(300,by+112),"TEKNOLOJİ",font=F(62,True,SB),fill=(0,0,0,0),stroke_width=2*S,stroke_fill=G+(255,))
 t(960,by+60,"v5.0",R,46,True)
 yy=by+190
 for a,b,c in [("▷ ","GeoScanner Sızma ve Analiz Modülü",WH),("▷ Hedef: ","https://geo.*********.com",WH),("▷ Durum: ","İLERLİYOR...",Y)]:
