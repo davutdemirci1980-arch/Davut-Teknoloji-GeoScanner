@@ -15,7 +15,7 @@ def box(x0,y0,x1,y1,c,title=None):
     if title:
         f=F(21,True); w=f.getlength(title)/S
         o.rectangle(P(x0+20,y0-14,x0+34+w,y0+14),fill=(0,0,0,255)); t(x0+27,y0-14,title,c,b=True)
-y=70; L=30
+y=40; L=27
 for parts in [[("Welcome to Termux",WH)],[("Docs:       https://doc.termux.com",WH)],[("Community:  https://community.termux.com",WH)],
   [("~ $ ",G),("pkg update && pkg upgrade -y",WH)],[(" ✓ ",G),("Paket listesi güncelleniyor...  ",WH),("Tamam",G)],
   [(" ✓ ",G),("Yükseltme yapılıyor...          ",WH),("Tamam",G)],
@@ -83,9 +83,9 @@ y+=310
 segs(30,y,[("[?] Son adımı başlatmak istiyor musunuz? (Y/N): ",Y)],24,True)
 o.rectangle(P(780,y,796,y+30),fill=WH+(255,))
 # footer branding
-o.text(P(610,y+190),"DAVUT TEKNOLOJİ",font=F(70,True,SB),anchor="mm",fill=G+(255,))
-o.text(P(610,y+260),"// ACCESS GRANTED //",font=F(26,True),anchor="mm",fill=C+(255,))
-print("end y",y+300)
+o.text(P(610,2440-176),"DAVUT TEKNOLOJİ",font=F(70,True,SB),anchor="mm",fill=G+(255,))
+o.text(P(610,2510-176),"// ACCESS GRANTED //",font=F(26,True),anchor="mm",fill=C+(255,))
+print("prompt y",y)
 img=Image.new("RGBA",(W,H),(0,0,0,255))
 for b in (14,5): img=Image.alpha_composite(img,ov.filter(ImageFilter.GaussianBlur(b*S)))
 img=Image.alpha_composite(img,ov)
